@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-all doctor lint format test check data panel quality-report pipeline clean
+.PHONY: help setup setup-all doctor lint format test check data panel quality-report summary pipeline clean
 
 # Optional dependency groups used by everyday commands (see pyproject.toml).
 EXTRAS ?= --extra spark
@@ -49,6 +49,9 @@ panel: ## Build the zone x hour demand panel for START..END with PySpark (new mo
 
 quality-report: ## Summarize the monthly quality reports into docs/data_quality.md
 	$(RUN) python -m taxi_forecast.pipeline.quality_report
+
+summary: ## Print an overview of the demand panel (offline, a few seconds)
+	$(RUN) python -m taxi_forecast.pipeline.panel_summary
 
 pipeline: data panel ## Download and build the panel for START..END in one go
 
