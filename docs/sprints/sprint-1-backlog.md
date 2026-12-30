@@ -4,8 +4,10 @@
 and calendar data, and the seasonal baseline is scored by the rolling-origin backtest and
 tracked in MLflow.
 
-**Dates:** 30 December 2026 to 13 January 2027 (two weeks), replanned after a pause; first
-planned for 21 October to 4 November 2026.
+**Dates:** 30 December 2026 to 4 January 2027, replanned after a pause (first planned for
+21 October to 4 November 2026). The project is delivered by mid-January 2027, so the
+next sprints cover models, API and interface (Sprint 2), then deployment, retraining and
+monitoring (Sprint 3).
 **Already done before this sprint:** project setup and CI (phase 0); ingestion and PySpark
 panel for January 2023 to August 2026, with data quality rules (phase 1).
 
