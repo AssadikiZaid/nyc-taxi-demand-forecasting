@@ -1,5 +1,6 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-all doctor lint format test check data panel quality-report summary pipeline clean
+.PHONY: help setup setup-all doctor lint format test check data weather panel calendar base-table \
+	quality-report summary pipeline clean
 
 # Optional dependency groups used by everyday commands (see pyproject.toml).
 EXTRAS ?= --extra spark
@@ -40,6 +41,9 @@ check: lint test ## Run lint and tests, as the CI does
 data: ## Download the TLC files and the zone table for START..END (default 2025-01..2025-03)
 	$(RUN) python -m taxi_forecast.ingestion.tlc --start $(START) --end $(END)
 
+weather: ## Download the hourly Central Park weather for START..END (complete months are skipped)
+	$(RUN) python -m taxi_forecast.ingestion.weather --start $(START) --end $(END)
+
 # Months already built from the same raw file with the current rules are skipped;
 # `make panel FORCE=1` rebuilds every month of START..END.
 PANEL_FLAGS := $(if $(FORCE),,--skip-up-to-date)
@@ -47,13 +51,21 @@ PANEL_FLAGS := $(if $(FORCE),,--skip-up-to-date)
 panel: ## Build the zone x hour demand panel for START..END with PySpark (new months only)
 	$(RUN) python -m taxi_forecast.pipeline.demand_hourly --start $(START) --end $(END) $(PANEL_FLAGS)
 
+# The calendar is one small table; it always covers the period of configs/project.yaml
+# plus one month, so that the hours being forecast are included.
+calendar: ## Build the hourly calendar (holidays, weekdays, clock changes), a few seconds
+	$(RUN) python -m taxi_forecast.features.calendar
+
+base-table: ## Join demand, weather and calendar into one table per month for START..END
+	$(RUN) python -m taxi_forecast.features.base_table --start $(START) --end $(END)
+
 quality-report: ## Summarize the monthly quality reports into docs/data_quality.md
 	$(RUN) python -m taxi_forecast.pipeline.quality_report
 
 summary: ## Print an overview of the demand panel (offline, a few seconds)
 	$(RUN) python -m taxi_forecast.pipeline.panel_summary
 
-pipeline: data panel ## Download and build the panel for START..END in one go
+pipeline: data weather panel calendar base-table ## Run every data step for START..END in one go
 
 clean: ## Remove caches and build artifacts (keeps data and the environment)
 	rm -rf .pytest_cache .ruff_cache .coverage htmlcov build dist

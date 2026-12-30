@@ -68,12 +68,14 @@ make pipeline START=2023-01 END=2026-08    # the full period
    every UTC hour, with explicit zeros, in `data/processed/demand_hourly/`. Each month also
    gets a JSON quality report in `data/quality/`. Months already built with the current
    rules are skipped; `make panel FORCE=1` rebuilds them.
-4. `make calendar` builds the hourly calendar (holidays, weekdays, clock changes).
+4. `make calendar` builds the hourly calendar (holidays, weekdays, clock changes) for the
+   period set in `configs/project.yaml`, plus one month to cover the hours being forecast.
 5. `make base-table` joins demand, weather and calendar into
    `data/processed/base_hourly/`, one row per zone and hour.
 
 `make quality-report` then summarizes the monthly reports in
-[docs/data_quality.md](docs/data_quality.md).
+[docs/data_quality.md](docs/data_quality.md), and `make summary` prints an overview of the
+panel in a few seconds, offline.
 
 The cleaning rules, the time-zone handling and the checks run on every month are explained
 in [docs/decisions.md](docs/decisions.md) (D-009 to D-019): the rules were revised after

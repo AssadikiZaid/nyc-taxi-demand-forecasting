@@ -64,6 +64,14 @@ def test_missing_weather_hours_stop_the_month(tmp_path):
         build_month(tmp_path, 2025, 11, calendar, VARIABLES)
 
 
+def test_a_calendar_that_misses_the_month_points_to_make_calendar(tmp_path):
+    write_inputs(tmp_path)
+    october = build_calendar("2025-10", "2025-10", NEW_YORK)
+
+    with pytest.raises(BaseTableError, match="make calendar"):
+        build_month(tmp_path, 2025, 11, october, VARIABLES)
+
+
 def test_missing_inputs_point_to_the_right_command(tmp_path):
     calendar = build_calendar("2025-11", "2025-11", NEW_YORK)
 

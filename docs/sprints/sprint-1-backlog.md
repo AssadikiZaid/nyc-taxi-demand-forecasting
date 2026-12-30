@@ -4,13 +4,14 @@
 and calendar data, and the seasonal baseline is scored by the rolling-origin backtest and
 tracked in MLflow.
 
-**Dates (proposed):** 21 October to 4 November 2026 (two weeks).
+**Dates:** 30 December 2026 to 13 January 2027 (two weeks), replanned after a pause; first
+planned for 21 October to 4 November 2026.
 **Already done before this sprint:** project setup and CI (phase 0); ingestion and PySpark
 panel for January 2023 to August 2026, with data quality rules (phase 1).
 
 Priority: Must / Should / Could. Estimates in hours of work (machine time not counted).
-Each task becomes one card on the GitHub Projects board (columns: Backlog, Sprint 1,
-In progress, Review, Done).
+Each task becomes one card on the GitHub Projects board, which keeps GitHub's default
+Status columns: Todo, In Progress and Done. New cards start in Todo.
 
 ## Close phase 1
 

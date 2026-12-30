@@ -72,7 +72,13 @@ def build_month(
     missing = base[[*weather_variables, *calendar.columns]].isna().sum()
     missing = missing[missing > 0]
     if not missing.empty:
-        raise BaseTableError(f"{label}: missing values after the join: {missing.to_dict()}")
+        hint = ""
+        if missing.index.isin(calendar.columns).any():
+            hint = (
+                "; the calendar does not cover this month: extend data.end_month in "
+                "configs/project.yaml, then run `make calendar`"
+            )
+        raise BaseTableError(f"{label}: missing values after the join: {missing.to_dict()}{hint}")
     return base.sort_values(["zone_id", "hour_utc"], ignore_index=True)
 
 
