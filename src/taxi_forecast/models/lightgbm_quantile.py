@@ -4,8 +4,10 @@ One model is shared by every zone (the zone is a categorical feature), so busy a
 zones learn from each other. Features of hour t: the zone, New York calendar facts, the
 weather (observed, see D-017) and pickups at t - 24 h or earlier (``features.lags``). Each
 quantile has its own booster trained with the pinball loss (``objective="quantile"``); the
-number of trees is chosen by early stopping on the last months of the training data, then
-the booster is refitted on all of it. Quantiles are sorted around the median if they cross.
+number of trees is chosen by early stopping on the last months of the training data, which
+are left out of the trees (the lag features still bring the latest hours at forecast time;
+``refit=True`` retrains on every hour, at twice the cost). Quantiles are sorted around the
+median if they cross.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ CALENDAR_FEATURES = [
 ]
 
 DEFAULT_PARAMS = {
-    "learning_rate": 0.05,
+    "learning_rate": 0.1,
     "num_leaves": 63,
     "min_data_in_leaf": 100,
     "feature_fraction": 0.8,
@@ -50,8 +52,9 @@ class LightGBMQuantile:
         quantiles: tuple[float, ...] = (0.1, 0.5, 0.9),
         weather_features: tuple[str, ...] = (),
         validation_months: int = 2,
-        max_rounds: int = 2000,
-        early_stopping_rounds: int = 100,
+        max_rounds: int = 1000,
+        early_stopping_rounds: int = 50,
+        refit: bool = False,
         timezone: str = "America/New_York",
         params: dict | None = None,
         name: str = "lightgbm",
@@ -64,6 +67,7 @@ class LightGBMQuantile:
         self.validation_months = validation_months
         self.max_rounds = max_rounds
         self.early_stopping_rounds = early_stopping_rounds
+        self.refit = refit
         self.timezone = timezone
         self.boosting = {**DEFAULT_PARAMS, **(params or {})}
         self.name = name
@@ -81,6 +85,7 @@ class LightGBMQuantile:
         return {
             "weather": ",".join(self.weather_features) or "none",
             "validation_months": self.validation_months,
+            "refit": self.refit,
             **{key: value for key, value in self.boosting.items() if key != "verbosity"},
             **{f"rounds_{quantile_column(q)}": r for q, r in self.best_rounds_.items()},
         }
@@ -106,7 +111,7 @@ class LightGBMQuantile:
 
         for level in self.quantiles:
             params = {**self.boosting, "objective": "quantile", "alpha": level}
-            rounds = self.max_rounds
+            rounds, booster = self.max_rounds, None
             if self.validation_months:
                 booster = lgb.train(
                     params,
@@ -117,9 +122,11 @@ class LightGBMQuantile:
                 )
                 rounds = max(booster.best_iteration, 1)
             self.best_rounds_[level] = rounds
-            self.boosters_[level] = lgb.train(
-                params, lgb.Dataset(frame[self.features], frame["pickups"]), rounds
-            )
+            if booster is None or self.refit:
+                booster = lgb.train(
+                    params, lgb.Dataset(frame[self.features], frame["pickups"]), rounds
+                )
+            self.boosters_[level] = booster
         return self
 
     def predict(self, history: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
