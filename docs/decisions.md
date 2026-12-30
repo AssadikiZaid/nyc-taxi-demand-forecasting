@@ -233,3 +233,38 @@ pandas, one partition per month. It holds no lag or rolling features.
 than Spark takes to start. Lag features depend on the forecast origin (only data before
 it may be used), so they are computed inside the backtest, where the leakage test can
 check them, instead of being stored once for all origins.
+
+## D-020 · Rolling-origin backtest with daily origins and quarterly refits
+
+**Decision.** A forecast is issued every day of the test year (September 2025 to August
+2026) at midnight New York time, for the next 24 UTC hours, using only the hours before the
+origin. The year is split into four folds of three months; each model is fitted once at the
+start of a fold, on every hour before it (expanding window), and used for every origin of
+the fold. The last two months of a fold's training data may serve for early stopping, never
+the test hours. Every model is scored on the same top-N zones, ranked by pickups over the
+twelve months before the test year.
+
+**Why.** Daily origins reproduce how the service would be used: 365 forecasts per zone
+instead of one train/test split, covering every season. Refitting every three months
+instead of every month divides the training cost by three, which keeps Prophet (one model
+per zone) and the TFT affordable, while the forecasts still use the latest observed hours
+through their lag features. Ranking zones before the test year keeps test data out of the
+choice.
+
+**Leakage test.** For a given origin, the forecasts are computed twice, once after
+replacing every pickup count at or after the origin with random numbers; they must be
+identical (`taxi_forecast.evaluation.leakage`). Weather is left untouched on purpose: the
+backtest uses the observed weather as a perfect forecast (D-017).
+
+## D-021 · Seasonal naive baseline with empirical quantiles
+
+**Decision.** The median forecast of an hour is the count of the same hour one week
+earlier. P10 and P90 add to it the 10th and 90th percentiles of the errors this rule made
+over the last 26 weeks of training data, per zone and New York hour of the day; forecasts
+are floored at zero and quantiles never cross the median.
+
+**Why.** The weekly naive forecast is the reference every model must beat (the MASE is
+measured against it). Taking its intervals from its own past errors makes it a fair
+probabilistic baseline too, so the pinball loss and the interval coverage of the other
+models can be compared with something. Errors are larger in busy hours, hence one set of
+quantiles per zone and hour of the day.

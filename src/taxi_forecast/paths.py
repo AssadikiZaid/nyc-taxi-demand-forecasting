@@ -47,6 +47,16 @@ def base_hourly_dir(data_dir: Path) -> Path:
     return data_dir / "processed" / "base_hourly"
 
 
+def backtests_dir(data_dir: Path) -> Path:
+    """Return the directory where each backtest writes its forecasts and metrics."""
+    return data_dir / "backtests"
+
+
+def mlflow_dir(data_dir: Path) -> Path:
+    """Return the directory of the local MLflow store (SQLite database and artifacts)."""
+    return data_dir / "mlflow"
+
+
 def quality_report_file(data_dir: Path, year: int, month: int) -> Path:
     """Return the path of the JSON quality report of one month."""
     return data_dir / "quality" / f"quality_{year}-{month:02d}.json"

@@ -65,8 +65,8 @@ Status columns: Todo, In Progress and Done. New cards start in Todo.
 ### S1-08 · Define the forecasting task and the folds in code
 - Must · 2 h · evaluation
 - Origin every day at 00:00 New York time, horizon 24 hours, last usable hour = origin
-  minus one hour; training up to June 2025, validation July-August 2025, 12 monthly test
-  folds from September 2025 to August 2026.
+  minus one hour; test year September 2025 to August 2026, split into 4 folds of 3 months;
+  models refitted at the start of each fold on every hour before it (D-020).
 - Done when: the folds are generated from `configs/project.yaml` and tested.
 
 ### S1-09 · Leakage test
@@ -88,14 +88,14 @@ Status columns: Todo, In Progress and Done. New cards start in Todo.
 
 ### S1-12 · Rolling-origin backtest runner
 - Must · 3 h · evaluation
-- Done when: one command scores any model on the 12 test folds and returns metrics by
-  fold, zone and hour of the day.
+- Done when: one command scores any model on the test folds and returns metrics by fold,
+  zone and hour of the day.
 
 ### S1-13 · Track backtests in MLflow
 - Must · 2 h · mlops
 - Local MLflow server (SQLite backend); each backtest logs its parameters, metrics and
   result files.
-- Done when: the baseline run appears in the MLflow interface with its 12 folds.
+- Done when: the baseline run appears in the MLflow interface with its 4 folds.
 
 ### S1-14 · Baseline results report
 - Should · 1 h · docs

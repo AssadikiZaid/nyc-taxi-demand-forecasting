@@ -82,6 +82,22 @@ def build_month(
     return base.sort_values(["zone_id", "hour_utc"], ignore_index=True)
 
 
+def load(
+    data_dir: Path, zones: list[int] | None = None, columns: list[str] | None = None
+) -> pd.DataFrame:
+    """Read the base table of every built month, optionally for some zones and columns.
+
+    Rows are sorted by zone and hour.
+    """
+    directory = base_hourly_dir(data_dir)
+    if not directory.exists():
+        raise FileNotFoundError(f"{directory} is missing: build it with `make base-table`")
+    filters = [("zone_id", "in", list(zones))] if zones is not None else None
+    table = pd.read_parquet(directory, columns=columns, filters=filters)
+    table = table.drop(columns=["year", "month"], errors="ignore")  # partition columns
+    return table.sort_values(["zone_id", "hour_utc"], ignore_index=True)
+
+
 def run(months: list[tuple[int, int]], config: ProjectConfig, data_dir: Path) -> int:
     """Build and write every month; return the number of rows written."""
     path = calendar_file(data_dir)

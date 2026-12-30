@@ -36,3 +36,14 @@ forecast:
   origin_hour_local: 0   # one forecast issued every day at midnight, New York time
   quantiles: [0.1, 0.5, 0.9]
   top_n_zones: 50        # proposal [phase 2]: fixed after the EDA
+
+# Rolling-origin backtest (phase 3). A forecast is issued at every origin of the test year
+# and scored against what happened. Models are refitted at the start of each fold on every
+# hour before it, so the test year is split into folds of `fold_months` months. The last
+# `validation_months` of each fold's training data are only used for early stopping.
+evaluation:
+  test_start: "2025-09"
+  test_end: "2026-08"
+  fold_months: 3           # refit every three months: four folds over the test year
+  validation_months: 2
+

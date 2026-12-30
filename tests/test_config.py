@@ -106,3 +106,25 @@ def test_load_config_accepts_an_explicit_path(tmp_path: Path, raw_config):
     custom.write_text(yaml.safe_dump(raw_config), encoding="utf-8")
 
     assert load_config(custom).forecast.horizon_hours == 168
+
+
+def test_evaluation_period_is_loaded():
+    evaluation = load_config().evaluation
+
+    assert (evaluation.test_start, evaluation.test_end) == ("2025-09", "2026-08")
+    assert evaluation.fold_months == 3
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("fold_months", 0, "positive"),
+        ("validation_months", -1, "negative"),
+        ("test_end", "2025-08", "after"),
+    ],
+)
+def test_invalid_evaluation_settings_are_rejected(raw_config, key, value, message):
+    raw_config["evaluation"][key] = value
+
+    with pytest.raises(ValueError, match=message):
+        ProjectConfig.from_dict(raw_config)

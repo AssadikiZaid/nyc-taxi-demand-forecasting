@@ -22,12 +22,11 @@ spark = [
     "pyspark>=4.2",
     "requests>=2.32",
 ]
-# Classical models, tuning, experiment tracking and drift monitoring (phases 3 to 5 and 8).
+# Classical models, experiment tracking and drift monitoring (phases 3 to 5 and 8).
 models = [
     "evidently>=0.7",
     "lightgbm>=4.6",
     "mlflow>=3.0",
-    "optuna>=5.0",
     "prophet>=1.1",
 ]
 # Deep learning model (TFT through Darts, phase 5). Darts only installs PyTorch through its
@@ -90,4 +89,8 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = [
     "spark: tests that start a local Spark session (slower)",
+]
+filterwarnings = [
+    # Raised inside MLflow's own SQLite store, not by this project.
+    "ignore::DeprecationWarning:mlflow.store.tracking.sqlalchemy_store",
 ]

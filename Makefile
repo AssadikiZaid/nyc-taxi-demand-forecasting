@@ -1,9 +1,9 @@
 .DEFAULT_GOAL := help
 .PHONY: help setup setup-all doctor lint format test check data weather panel calendar base-table \
-	quality-report summary pipeline clean
+	quality-report summary pipeline backtest mlflow-ui clean
 
 # Optional dependency groups used by everyday commands (see pyproject.toml).
-EXTRAS ?= --extra spark
+EXTRAS ?= --extra spark --extra models
 RUN := uv run $(EXTRAS)
 
 # Months processed by the data commands. Defaults to the development sample;
@@ -66,6 +66,15 @@ summary: ## Print an overview of the demand panel (offline, a few seconds)
 	$(RUN) python -m taxi_forecast.pipeline.panel_summary
 
 pipeline: data weather panel calendar base-table ## Run every data step for START..END in one go
+
+# Model scored by `make backtest`; see taxi_forecast.evaluation.backtest for the list.
+MODEL ?= seasonal_naive
+
+backtest: ## Score MODEL (default seasonal_naive) on the rolling-origin test year, log to MLflow
+	$(RUN) python -m taxi_forecast.evaluation.backtest --model $(MODEL)
+
+mlflow-ui: ## Open the MLflow interface on http://127.0.0.1:5000 (local store in data/mlflow)
+	$(RUN) mlflow ui --backend-store-uri "sqlite:///$(abspath $(or $(TAXI_FORECAST_DATA_DIR),data))/mlflow/mlflow.db"
 
 clean: ## Remove caches and build artifacts (keeps data and the environment)
 	rm -rf .pytest_cache .ruff_cache .coverage htmlcov build dist

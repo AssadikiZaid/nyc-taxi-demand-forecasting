@@ -1,6 +1,9 @@
 """Shared fixtures."""
 
+import os
 import shutil
+
+os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")  # keep test runs offline
 
 import pytest
 

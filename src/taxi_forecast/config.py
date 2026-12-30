@@ -123,6 +123,26 @@ class ForecastConfig:
 
 
 @dataclass(frozen=True)
+class EvaluationConfig:
+    """Test period and refit schedule of the rolling-origin backtest."""
+
+    test_start: str
+    test_end: str
+    fold_months: int
+    validation_months: int
+
+    def __post_init__(self) -> None:
+        """Check the months and the fold sizes."""
+        month_range(self.test_start, self.test_end)  # raises on malformed or reversed months
+        if self.fold_months < 1:
+            raise ValueError(f"fold_months must be positive, got {self.fold_months}")
+        if self.validation_months < 0:
+            raise ValueError(
+                f"validation_months must not be negative, got {self.validation_months}"
+            )
+
+
+@dataclass(frozen=True)
 class ProjectConfig:
     """Full project configuration."""
 
@@ -130,6 +150,7 @@ class ProjectConfig:
     cleaning: CleaningConfig
     weather: WeatherConfig
     forecast: ForecastConfig
+    evaluation: EvaluationConfig
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> ProjectConfig:
@@ -145,6 +166,7 @@ class ProjectConfig:
             cleaning=CleaningConfig(**raw["cleaning"]),
             weather=WeatherConfig(**weather),
             forecast=ForecastConfig(**forecast),
+            evaluation=EvaluationConfig(**raw["evaluation"]),
         )
 
 
