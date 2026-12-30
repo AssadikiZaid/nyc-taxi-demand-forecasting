@@ -39,3 +39,30 @@ def weekly_base(
             )
         )
     return pd.concat(frames, ignore_index=True)
+
+
+WEATHER = ("temperature_2m", "precipitation")
+
+
+def with_features(base: pd.DataFrame, seed: int = 0) -> pd.DataFrame:
+    """Add the calendar and weather columns of a real base table (no holiday, random weather)."""
+    local = base["hour_utc"].dt.tz_convert(NEW_YORK)
+    rng = np.random.default_rng(seed)
+    hours = base["hour_utc"].drop_duplicates().sort_values()
+    weather = pd.DataFrame(
+        {
+            "hour_utc": hours,
+            "temperature_2m": rng.normal(10, 5, len(hours)),
+            "precipitation": rng.exponential(0.2, len(hours)),
+        }
+    )
+    frame = base.assign(
+        day_of_week=local.dt.dayofweek.astype("int8"),
+        is_weekend=local.dt.dayofweek >= 5,
+        is_holiday=False,
+        is_day_before_holiday=False,
+        is_day_after_holiday=False,
+        is_ny_state_holiday=False,
+        is_clock_change_day=False,
+    )
+    return frame.merge(weather, on="hour_utc", how="left")

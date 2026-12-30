@@ -1,0 +1,150 @@
+"""Global LightGBM model with lag features, one booster per quantile.
+
+One model is shared by every zone (the zone is a categorical feature), so busy and quiet
+zones learn from each other. Features of hour t: the zone, New York calendar facts, the
+weather (observed, see D-017) and pickups at t - 24 h or earlier (``features.lags``). Each
+quantile has its own booster trained with the pinball loss (``objective="quantile"``); the
+number of trees is chosen by early stopping on the last months of the training data, then
+the booster is refitted on all of it. Quantiles are sorted around the median if they cross.
+"""
+
+from __future__ import annotations
+
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+
+from taxi_forecast.evaluation.metrics import quantile_column
+from taxi_forecast.features.lags import LAG_FEATURES, add_lag_features
+from taxi_forecast.models.base import PREDICTION_KEYS, uncross
+
+CALENDAR_FEATURES = [
+    "local_hour",
+    "day_of_week",
+    "month",
+    "is_weekend",
+    "is_holiday",
+    "is_day_before_holiday",
+    "is_day_after_holiday",
+    "is_ny_state_holiday",
+    "is_clock_change_day",
+]
+
+DEFAULT_PARAMS = {
+    "learning_rate": 0.05,
+    "num_leaves": 63,
+    "min_data_in_leaf": 100,
+    "feature_fraction": 0.8,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "lambda_l2": 1.0,
+    "verbosity": -1,
+}
+
+
+class LightGBMQuantile:
+    """Global gradient-boosted trees forecasting P10, P50 and P90."""
+
+    def __init__(
+        self,
+        quantiles: tuple[float, ...] = (0.1, 0.5, 0.9),
+        weather_features: tuple[str, ...] = (),
+        validation_months: int = 2,
+        max_rounds: int = 2000,
+        early_stopping_rounds: int = 100,
+        timezone: str = "America/New_York",
+        params: dict | None = None,
+        name: str = "lightgbm",
+    ) -> None:
+        """Set the quantiles, the weather columns (empty to ignore the weather) and boosting."""
+        if 0.5 not in quantiles:
+            raise ValueError("quantiles must include the median (0.5)")
+        self.quantiles = tuple(sorted(quantiles))
+        self.weather_features = tuple(weather_features)
+        self.validation_months = validation_months
+        self.max_rounds = max_rounds
+        self.early_stopping_rounds = early_stopping_rounds
+        self.timezone = timezone
+        self.boosting = {**DEFAULT_PARAMS, **(params or {})}
+        self.name = name
+        self.zones_: list[int] | None = None
+        self.boosters_: dict[float, lgb.Booster] = {}
+        self.best_rounds_: dict[float, int] = {}
+
+    @property
+    def features(self) -> list[str]:
+        """Names of the model inputs, in order."""
+        return ["zone_id", *CALENDAR_FEATURES, *self.weather_features, *LAG_FEATURES]
+
+    def params(self) -> dict[str, object]:
+        """Return the settings worth logging with a run."""
+        return {
+            "weather": ",".join(self.weather_features) or "none",
+            "validation_months": self.validation_months,
+            **{key: value for key, value in self.boosting.items() if key != "verbosity"},
+            **{f"rounds_{quantile_column(q)}": r for q, r in self.best_rounds_.items()},
+        }
+
+    def _design(self, history: pd.DataFrame) -> pd.DataFrame:
+        """Return the features of every row of ``history``, sorted by zone and hour."""
+        frame = add_lag_features(history)
+        frame["month"] = frame["hour_utc"].dt.tz_convert(self.timezone).dt.month.astype("int8")
+        frame["zone_id"] = pd.Categorical(frame["zone_id"], categories=self.zones_)
+        for column in CALENDAR_FEATURES:
+            if frame[column].dtype == bool:
+                frame[column] = frame[column].astype("int8")
+        return frame
+
+    def fit(self, history: pd.DataFrame) -> LightGBMQuantile:
+        """Train one booster per quantile on ``history``."""
+        self.zones_ = sorted(int(zone) for zone in history["zone_id"].unique())
+        frame = self._design(history).dropna(subset=LAG_FEATURES)
+        cutoff = frame["hour_utc"].max() - pd.DateOffset(months=self.validation_months)
+        train, valid = frame[frame["hour_utc"] <= cutoff], frame[frame["hour_utc"] > cutoff]
+        if train.empty or (self.validation_months and valid.empty):
+            raise ValueError("history is too short for the lags and the validation months")
+
+        for level in self.quantiles:
+            params = {**self.boosting, "objective": "quantile", "alpha": level}
+            rounds = self.max_rounds
+            if self.validation_months:
+                booster = lgb.train(
+                    params,
+                    lgb.Dataset(train[self.features], train["pickups"]),
+                    num_boost_round=self.max_rounds,
+                    valid_sets=[lgb.Dataset(valid[self.features], valid["pickups"])],
+                    callbacks=[lgb.early_stopping(self.early_stopping_rounds, verbose=False)],
+                )
+                rounds = max(booster.best_iteration, 1)
+            self.best_rounds_[level] = rounds
+            self.boosters_[level] = lgb.train(
+                params, lgb.Dataset(frame[self.features], frame["pickups"]), rounds
+            )
+        return self
+
+    def predict(self, history: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
+        """Return the quantile forecasts of every row of ``grid``."""
+        if not self.boosters_:
+            raise RuntimeError("call fit() before predict()")
+        if grid["step"].max() > 24:
+            raise ValueError("lag features are only leakage-free up to a 24-hour horizon")
+        unknown = set(grid["zone_id"].unique()) - set(self.zones_ or [])
+        if unknown:
+            raise ValueError(f"zones {sorted(unknown)} were not in the training data")
+
+        frame = self._design(history)
+        frame["zone_id"] = frame["zone_id"].astype("int64")
+        rows = grid[PREDICTION_KEYS].merge(
+            frame[["hour_utc", *self.features]], on=["zone_id", "hour_utc"], how="left"
+        )
+        if rows[LAG_FEATURES].isna().any().any():
+            raise ValueError("history is too short to compute the lags of some forecast hours")
+        rows["zone_id"] = pd.Categorical(rows["zone_id"], categories=self.zones_)
+
+        values = np.column_stack(
+            [self.boosters_[level].predict(rows[self.features]) for level in self.quantiles]
+        )
+        values = uncross(np.clip(values, 0, None), self.quantiles.index(0.5))
+        result = grid[PREDICTION_KEYS].reset_index(drop=True)
+        result[[quantile_column(level) for level in self.quantiles]] = values
+        return result

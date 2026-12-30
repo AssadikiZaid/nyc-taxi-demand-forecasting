@@ -35,6 +35,7 @@ from taxi_forecast.evaluation.metrics import (
 from taxi_forecast.evaluation.zones import top_zones
 from taxi_forecast.features import base_table
 from taxi_forecast.models.base import PREDICTION_KEYS, Forecaster
+from taxi_forecast.models.lightgbm_quantile import LightGBMQuantile
 from taxi_forecast.models.seasonal_naive import SeasonalNaive
 from taxi_forecast.paths import backtests_dir, default_data_dir
 
@@ -45,6 +46,19 @@ ModelFactory = Callable[[ProjectConfig], Forecaster]
 MODELS: dict[str, ModelFactory] = {
     "seasonal_naive": lambda config: SeasonalNaive(
         quantiles=config.forecast.quantiles, timezone=config.data.timezone
+    ),
+    "lightgbm": lambda config: LightGBMQuantile(
+        quantiles=config.forecast.quantiles,
+        weather_features=config.weather.hourly_variables,
+        validation_months=config.evaluation.validation_months,
+        timezone=config.data.timezone,
+    ),
+    # Same model without weather: measures what the observed-weather assumption is worth.
+    "lightgbm_no_weather": lambda config: LightGBMQuantile(
+        quantiles=config.forecast.quantiles,
+        validation_months=config.evaluation.validation_months,
+        timezone=config.data.timezone,
+        name="lightgbm_no_weather",
     ),
 }
 
