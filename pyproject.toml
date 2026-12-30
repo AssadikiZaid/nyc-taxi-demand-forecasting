@@ -29,6 +29,12 @@ models = [
     "mlflow>=3.0",
     "prophet>=1.1",
 ]
+# Exploratory analysis notebooks (phase 2).
+eda = [
+    "ipykernel>=6.29",
+    "matplotlib>=3.9",
+    "nbconvert>=7.16",
+]
 # Deep learning model (TFT through Darts, phase 5). Darts only installs PyTorch through its
 # "torch" extra, which is large, so this group stays optional. The CPU or GPU build of
 # PyTorch will be chosen in phase 5.
