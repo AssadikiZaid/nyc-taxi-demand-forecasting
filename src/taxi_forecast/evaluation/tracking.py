@@ -13,6 +13,7 @@ from pathlib import Path
 
 # MLflow sends anonymous usage data by default; this project keeps everything local.
 os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
+os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 
 import mlflow
 

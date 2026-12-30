@@ -99,4 +99,6 @@ markers = [
 filterwarnings = [
     # Raised inside MLflow's own SQLite store, not by this project.
     "ignore::DeprecationWarning:mlflow.store.tracking.sqlalchemy_store",
+    # Raised inside pandas when Prophet concatenates its frames.
+    "ignore:The 'generic' unit for NumPy timedelta:DeprecationWarning:pandas.core.internals.concat",
 ]

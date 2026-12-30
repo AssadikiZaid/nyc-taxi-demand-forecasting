@@ -268,3 +268,14 @@ measured against it). Taking its intervals from its own past errors makes it a f
 probabilistic baseline too, so the pinball loss and the interval coverage of the other
 models can be compared with something. Errors are larger in busy hours, hence one set of
 quantiles per zone and hour of the day.
+
+## D-022 · Forecast the 50 busiest zones
+
+**Decision.** Every model is scored on the 50 zones with the most pickups over September
+2024 to August 2025, the twelve months before the test year.
+
+**Why.** They hold 91.8 % of pickups that year and 90.2 % in the test year, and the list is
+stable: 48 to 50 of them are in each calendar year's own top 50. Fewer than 2 % of their
+zone-hours are empty, so relative errors stay meaningful, whereas half of all zone-hours
+citywide have no pickup. Fifty series keep Prophet (one model per zone) and the TFT
+affordable. The remaining 213 zones share less than 10 % of the demand.
