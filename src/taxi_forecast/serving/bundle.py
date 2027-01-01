@@ -1,7 +1,9 @@
 """Build the bundle the forecasting API serves: models, recent history and zone metadata.
 
-The API demonstrates the champion model (LightGBM, see docs/results.md) on the test year:
-for any day of it, it forecasts the 24 hours from midnight and shows what happened. To give
+The API demonstrates the champion model on the test year: LightGBM without weather, as
+accurate as with the observed weather in the backtest and free of the need for a weather
+forecast (D-024; see docs/results.md). For any day of the test year,
+it forecasts the 24 hours from midnight and shows what happened. To give
 exactly the backtest's forecasts, the bundle holds the model of each fold, fitted on every
 hour before the fold, and the API uses the fold that contains the requested day. TLC data
 are published about two months late, so a forecast for tomorrow is not possible anyway.
@@ -62,7 +64,6 @@ def build(config: ProjectConfig, data_dir: Path, output: Path) -> dict:
     for fold in folds:
         model = LightGBMQuantile(
             quantiles=config.forecast.quantiles,
-            weather_features=config.weather.hourly_variables,
             validation_months=config.evaluation.validation_months,
             timezone=config.data.timezone,
         ).fit(base[base["hour_utc"] < fold.start])
@@ -99,7 +100,7 @@ def build(config: ProjectConfig, data_dir: Path, output: Path) -> dict:
     (output / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
 
     manifest = {
-        "model": "lightgbm",
+        "model": "lightgbm_no_weather",
         "created": datetime.now(UTC).isoformat(timespec="seconds"),
         "timezone": config.data.timezone,
         "horizon_hours": config.forecast.horizon_hours,

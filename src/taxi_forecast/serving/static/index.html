@@ -57,7 +57,8 @@
   <h1>NYC taxi demand forecast</h1>
   <p class="sub">Hourly yellow-taxi pickups for the 50 busiest taxi zones of New York, forecast at
     midnight for the next 24 hours with an 80&nbsp;% interval (P10&ndash;P90), next to what actually
-    happened. The model is the global LightGBM of the backtest, used on its test year.</p>
+    happened. The model is the global LightGBM of the backtest (without weather, which it does
+    not need), replayed on its test year.</p>
 
   <div class="card controls">
     <label>Day <input type="date" id="day"></label>
@@ -321,7 +322,7 @@ async function init() {
   const order = ["seasonal_naive", "prophet", "tft", "lightgbm_no_weather", "lightgbm"];
   $("results-table").innerHTML = Object.entries(results)
     .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
-    .map(([name, r]) => `<tr><td>${MODEL_NAMES[name] || name}</td><td>${name === "lightgbm" ? "served here" : ""}</td>` +
+    .map(([name, r]) => `<tr><td>${MODEL_NAMES[name] || name}</td><td>${name === "lightgbm_no_weather" ? "served here" : ""}</td>` +
       `<td>${(r.overall.wape * 100).toFixed(1)} %</td><td>${r.overall.mae.toFixed(1)}</td>` +
       `<td>${(r.overall.coverage_p10_p90 * 100).toFixed(1)} %</td></tr>`).join("");
   $("day").onchange = render;

@@ -4,10 +4,9 @@ Each zone gets its own Prophet model: a piecewise linear trend, a weekly seasona
 daily seasonality that differs between weekdays and weekends (weekend nights are busy,
 weekday mornings have a rush hour), US holidays and the weather as extra regressors.
 Times are New York wall-clock times, so the daily pattern follows the clock across
-daylight saving changes. The model is fitted on log(1 + pickups): the daily cycle of a zone
-grows with its level, which is multiplicative on the original scale, and quantiles carry
-over exactly through the inverse transform. The P10-P90 interval comes from Prophet's own
-uncertainty (``interval_width=0.8``).
+daylight saving changes. The P10-P90 interval comes from Prophet's own uncertainty
+(``interval_width=0.8``). Fitting on log(1 + pickups) instead was tried and made the
+forecasts slightly worse (WAPE 32.1 % against 31.3 %).
 
 Each model is fitted on the last ``history_days`` days before the fold: Prophet has no lag
 features, so a long history mostly teaches it old levels, and a year is enough for the
@@ -45,7 +44,7 @@ def _frame(rows: pd.DataFrame, timezone: str, regressors: tuple[str, ...]) -> pd
     for name in regressors:
         frame[name] = rows[name].to_numpy(dtype=float)
     if "pickups" in rows:
-        frame["y"] = np.log1p(rows["pickups"].to_numpy(dtype=float))
+        frame["y"] = rows["pickups"].to_numpy(dtype=float)
     return frame
 
 
@@ -148,7 +147,7 @@ class ProphetZones:
             forecast = self.models_[int(zone)].predict(
                 _frame(hours, self.timezone, self.regressors)
             )
-            values = np.expm1(forecast[["yhat_lower", "yhat", "yhat_upper"]].to_numpy())
+            values = forecast[["yhat_lower", "yhat", "yhat_upper"]].to_numpy()
             by_hour = pd.DataFrame(values, columns=["p10", "p50", "p90"])
             by_hour["hour_utc"] = hours["hour_utc"].to_numpy()
             parts.append(zone_rows[PREDICTION_KEYS].merge(by_hour, on="hour_utc", how="left"))

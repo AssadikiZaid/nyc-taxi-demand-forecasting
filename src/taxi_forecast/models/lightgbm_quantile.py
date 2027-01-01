@@ -100,7 +100,6 @@ class LightGBMQuantile:
             "validation_months": self.validation_months,
             "refit": self.refit,
             "calibrate": self.calibrate,
-            "conformal_widening": round(self.conformal_, 4),
             **{key: value for key, value in self.boosting.items() if key != "verbosity"},
             **{f"rounds_{quantile_column(q)}": r for q, r in self.best_rounds_.items()},
         }

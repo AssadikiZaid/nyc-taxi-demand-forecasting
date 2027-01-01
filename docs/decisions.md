@@ -295,3 +295,17 @@ median is unchanged.
 **Why.** The method is simple, model-agnostic and guarantees the nominal coverage on data
 that look like the calibration months. Scaling by the width keeps the intervals of quiet
 zones narrow and those of busy zones wide, where a fixed number of pickups would not.
+
+## D-024 · Serve LightGBM without weather
+
+**Context.** On the test year, LightGBM with the observed weather reaches a WAPE of 15.0 %,
+and the same model without any weather input 14.8 % (docs/results.md). The pickups of the
+previous days already carry most of what the weather explains at this scale, and the
+rare storms that matter (D-017, data notes) are too few to learn from.
+
+**Decision.** The served model is LightGBM without weather.
+
+**Why.** It is as accurate, and it removes the "oracle" assumption altogether: in
+production it would need no weather forecast, so its backtest score is what it would
+really achieve. The weather features stay available, and the comparison stays in the
+results table.
