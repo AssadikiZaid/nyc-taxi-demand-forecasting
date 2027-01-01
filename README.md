@@ -3,9 +3,10 @@
 Hourly forecasts of yellow-taxi pickups for each New York City taxi zone, 24 hours ahead,
 with P10 / P50 / P90 quantiles.
 
-> **Status: work in progress.** The data pipeline (phase 1) is being validated on real
-> data. No model has been trained yet, so this README reports no results. Every figure added
-> later will come from a tracked, reproducible run.
+> **Status: work in progress.** Data pipeline, exploratory analysis, backtest of the four
+> models and forecasting API are done; deployment, scheduled retraining and drift monitoring
+> come next. Every figure below comes from a run logged to MLflow and reproducible with one
+> command.
 
 ## What the project does
 
@@ -20,17 +21,40 @@ Temporal Fusion Transformer (Darts). The best one is served by a containerized F
 service on Google Cloud Run, retrained monthly by Airflow and monitored for drift with
 Evidently.
 
+## Results
+
+Rolling-origin backtest on the 50 busiest zones (92 % of pickups): a forecast of the next
+24 hours every day at midnight, over a whole test year (September 2025 to August 2026),
+with models refitted every three months. Full table and definitions in
+[docs/results.md](docs/results.md).
+
+| Model | WAPE | MAE (pickups / hour) | P10-P90 coverage (target 80 %) |
+| --- | ---: | ---: | ---: |
+| Seasonal naive (same hour last week) | 22.8 % | 21.6 | 79.8 % |
+| Prophet (one model per zone) | 31.3 % | 29.7 | 73.0 % |
+| TFT (Darts) | 22.9 % | 21.7 | 67.9 % |
+| LightGBM with observed weather | 15.0 % | 14.2 | 79.9 % |
+| **LightGBM without weather (served)** | **14.8 %** | **14.0** | **79.8 %** |
+
+The global LightGBM on lag features cuts the error of the seasonal baseline by a third and,
+after conformal calibration, gives well calibrated intervals. Weather adds nothing at this
+scale, so the served model needs no weather forecast. Prophet, with no lag features, cannot
+follow the level shifts of 2025-2026; the TFT, trained on a CPU budget, does not beat the
+baseline. The analysis behind these choices is in
+[notebooks/01_exploratory_analysis.ipynb](notebooks/01_exploratory_analysis.ipynb) and
+[docs/data_notes.md](docs/data_notes.md).
+
 ## Roadmap
 
 | Phase | Content | Status |
 | --- | --- | --- |
 | 0 | Project setup: tooling, tests, CI | Done |
-| 1 | Ingestion and PySpark pipeline: complete zone x hour panel | In progress |
-| 2 | Weather and calendar enrichment, exploratory analysis | In progress |
-| 3 | Rolling-origin backtest, metrics, MLflow tracking, seasonal baseline | Not started |
-| 4 | Global LightGBM with lag features and quantile objectives | Not started |
-| 5 | Prophet and TFT on the same folds | Not started |
-| 6 | FastAPI service and Docker image | Not started |
+| 1 | Ingestion and PySpark pipeline: complete zone x hour panel | Done |
+| 2 | Weather and calendar enrichment, exploratory analysis | Done |
+| 3 | Rolling-origin backtest, metrics, MLflow tracking, seasonal baseline | Done |
+| 4 | Global LightGBM with lag features and quantile objectives | Done |
+| 5 | Prophet and TFT on the same folds | Done |
+| 6 | FastAPI service, web interface and Docker image | Done |
 | 7 | CI/CD and deployment to Cloud Run | Not started |
 | 8 | Airflow monthly retraining and Evidently drift reports | Not started |
 | 9 | Documentation and architecture diagram | Not started |
@@ -84,6 +108,26 @@ trips appearing twice through reversal records and real trips crossing the fall-
 hour. Facts about the data worth knowing before modeling are in
 [docs/data_notes.md](docs/data_notes.md). Data files stay out of git; set
 `TAXI_FORECAST_DATA_DIR` to keep them on another drive.
+
+## Models and API
+
+```bash
+make backtest MODEL=lightgbm   # score a model on the test year, logged to MLflow
+make mlflow-ui                 # browse the runs
+make bundle                    # fit the served model's fold models for the API
+make serve                     # API and web interface on http://127.0.0.1:8000
+```
+
+The four models share one interface (`fit`, then `predict` on a grid of zones, origins and
+hours) and one leakage test, which corrupts every pickup after the origin and checks that
+the forecasts do not move. Prophet and the TFT are too slow for a laptop: the **Backtest**
+workflow runs them on GitHub Actions and pushes their results to the `backtest-results`
+branch.
+
+The API (`POST /forecast`, `GET /zones`, `GET /results`, docs at `/docs`) replays the test
+year: TLC data are published about two months late, so it shows, for any day, the forecast
+issued at midnight next to what happened. Its web page draws the zone map, the 24-hour
+forecast with its interval and the model comparison.
 
 ## Repository layout
 
