@@ -1,0 +1,75 @@
+{
+  "model": "lightgbm",
+  "params": {
+    "model": "lightgbm",
+    "zones": 50,
+    "folds": 4,
+    "test_start": "2025-09",
+    "test_end": "2026-08",
+    "fold_months": 3,
+    "horizon_hours": 24,
+    "weather": "temperature_2m,precipitation,rain,snowfall,wind_speed_10m,weather_code",
+    "validation_months": 2,
+    "refit": false,
+    "calibrate": true,
+    "conformal_widening": 0.0,
+    "learning_rate": 0.1,
+    "num_leaves": 63,
+    "min_data_in_leaf": 100,
+    "feature_fraction": 0.8,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "lambda_l2": 1.0
+  },
+  "overall": {
+    "mae": 14.23705763541377,
+    "rmse": 25.260834365642953,
+    "wape": 0.14994739782552188,
+    "mase": 0.7166557476239537,
+    "pinball_p10": 3.0967311103464294,
+    "pinball_p50": 7.118528817706885,
+    "pinball_p90": 3.6659082336992337,
+    "coverage_p10_p90": 0.7986598173515982,
+    "width_p10_p90": 45.34082596155935
+  },
+  "fold_mean": {
+    "mae": 14.247904581495815,
+    "rmse": 25.157442621528823,
+    "wape": 0.15032024134118951,
+    "mase": 0.7181539733197942,
+    "pinball_p10": 3.1000132004947862,
+    "pinball_p50": 7.123952290747908,
+    "pinball_p90": 3.6675426590369393,
+    "coverage_p10_p90": 0.798555659517616,
+    "width_p10_p90": 45.35987448726362
+  },
+  "fold_std": {
+    "mae": 1.403539506876137,
+    "rmse": 2.917471581303951,
+    "wape": 0.014913506846994738,
+    "mase": 0.08149428479453745,
+    "pinball_p10": 0.4266734392233949,
+    "pinball_p50": 0.7017697534380685,
+    "pinball_p90": 0.21805997575238256,
+    "coverage_p10_p90": 0.027155077018380828,
+    "width_p10_p90": 4.380599699170989
+  },
+  "seconds_per_fold": {
+    "1": 72.76104416199999,
+    "2": 89.54672377199998,
+    "3": 79.96288971100003,
+    "4": 106.81037962600004
+  },
+  "naive_scale_per_fold": {
+    "1": 19.475805575903824,
+    "2": 19.65390122873346,
+    "3": 20.167215447154472,
+    "4": 20.166935716925973
+  },
+  "quantiles": [
+    0.1,
+    0.5,
+    0.9
+  ],
+  "timezone": "America/New_York"
+}
