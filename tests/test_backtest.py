@@ -8,7 +8,7 @@ from forecast_samples import NEW_YORK, weekly_base
 from taxi_forecast.config import EvaluationConfig, load_config
 from taxi_forecast.evaluation.backtest import check_predictions, run_backtest, write_outputs
 from taxi_forecast.evaluation.folds import make_folds, target_grid
-from taxi_forecast.evaluation.tracking import log_backtest, tracking_uri
+from taxi_forecast.evaluation.tracking import load_saved, log_backtest, tracking_uri
 from taxi_forecast.models.seasonal_naive import SeasonalNaive
 
 QUANTILES = (0.1, 0.5, 0.9)
@@ -76,3 +76,14 @@ def test_incomplete_or_crossing_forecasts_are_rejected():
         check_predictions(good.assign(p10=[5.0, 1.0]), grid, QUANTILES)
     with pytest.raises(ValueError, match="for 2 rows"):
         check_predictions(good.iloc[:1], grid, QUANTILES)
+
+
+def test_a_saved_backtest_can_be_reloaded(result, tmp_path):
+    write_outputs(result, tmp_path, {"zones": 2})
+
+    loaded, params, files = load_saved(tmp_path)
+
+    assert params == {"zones": 2}
+    assert loaded.scales == result.scales
+    assert loaded.overall() == pytest.approx(result.overall())
+    assert "predictions" in files

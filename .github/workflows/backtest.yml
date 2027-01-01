@@ -1,0 +1,83 @@
+# Score models on the rolling-origin test year on GitHub's runners (4 cores, 16 GB), one job
+# per model in parallel. The base table comes from the `data` branch; each job pushes its
+# forecasts and metrics to the `backtest-results` branch, under results/<model>/, from where
+# `python -m taxi_forecast.evaluation.tracking` logs them to a local MLflow store.
+name: Backtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Comma-separated models (seasonal_naive, lightgbm, lightgbm_no_weather, prophet, tft)
+        required: true
+        default: prophet,tft
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      models: ${{ steps.list.outputs.models }}
+    steps:
+      - id: list
+        env:
+          MODELS: ${{ inputs.models }}
+        run: |
+          python3 -c 'import json, os; print("models=" + json.dumps([m.strip() for m in os.environ["MODELS"].split(",") if m.strip()]))' >> "$GITHUB_OUTPUT"
+
+  backtest:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.plan.outputs.models) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get the base table from the data branch
+        run: |
+          git fetch --depth 1 origin data
+          mkdir -p data
+          git show origin/data:base_hourly.tar.gz | tar -xz -C data
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+
+      - name: Install the dependencies
+        run: uv sync --locked --extra models --extra dl
+
+      - name: Run the backtest
+        run: uv run python -m taxi_forecast.evaluation.backtest --model "${{ matrix.model }}" --no-mlflow
+
+      - name: Push the results to the backtest-results branch
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p /tmp/results && cp -r "data/backtests/$MODEL" /tmp/results/
+          for attempt in 1 2 3 4 5; do
+            rm -rf /tmp/branch
+            if git fetch --depth 1 origin backtest-results 2>/dev/null; then
+              git worktree add /tmp/branch origin/backtest-results
+            else
+              git worktree add --detach /tmp/branch && git -C /tmp/branch checkout --orphan backtest-results && git -C /tmp/branch rm -rq --cached . && git -C /tmp/branch clean -fdq
+            fi
+            rm -rf "/tmp/branch/results/$MODEL" && mkdir -p /tmp/branch/results
+            cp -r "/tmp/results/$MODEL" "/tmp/branch/results/$MODEL"
+            git -C /tmp/branch add results
+            git -C /tmp/branch commit -qm "Backtest results of $MODEL (run ${{ github.run_id }})"
+            if git -C /tmp/branch push origin HEAD:backtest-results; then exit 0; fi
+            git worktree remove --force /tmp/branch
+            sleep $((attempt * 10))
+          done
+          exit 1

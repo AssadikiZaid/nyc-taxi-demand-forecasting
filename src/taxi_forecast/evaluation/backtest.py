@@ -38,6 +38,7 @@ from taxi_forecast.models.base import PREDICTION_KEYS, Forecaster
 from taxi_forecast.models.lightgbm_quantile import LightGBMQuantile
 from taxi_forecast.models.prophet_zones import ProphetZones
 from taxi_forecast.models.seasonal_naive import SeasonalNaive
+from taxi_forecast.models.tft import TFT
 from taxi_forecast.paths import backtests_dir, default_data_dir
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,7 @@ MODELS: dict[str, ModelFactory] = {
     "prophet": lambda config: ProphetZones(
         quantiles=config.forecast.quantiles, timezone=config.data.timezone
     ),
+    "tft": lambda config: TFT(quantiles=config.forecast.quantiles, timezone=config.data.timezone),
     # Same model without weather: measures what the observed-weather assumption is worth.
     "lightgbm_no_weather": lambda config: LightGBMQuantile(
         quantiles=config.forecast.quantiles,
@@ -168,6 +170,9 @@ def write_outputs(result: BacktestResult, output_dir: Path, params: dict) -> dic
         "fold_mean": by_fold.mean().to_dict(),
         "fold_std": by_fold.std(ddof=1).to_dict() if len(by_fold) > 1 else {},
         "seconds_per_fold": result.seconds,
+        "naive_scale_per_fold": result.scales,
+        "quantiles": list(result.quantiles),
+        "timezone": result.timezone,
     }
     paths = {
         "summary": output_dir / "summary.json",

@@ -8,6 +8,8 @@ is a nested child run with its own metrics. ``make mlflow-ui`` opens the interfa
 
 from __future__ import annotations
 
+import argparse
+import json
 import os
 from pathlib import Path
 
@@ -16,9 +18,10 @@ os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 
 import mlflow
+import pandas as pd
 
 from taxi_forecast.evaluation.backtest import BacktestResult
-from taxi_forecast.paths import mlflow_dir
+from taxi_forecast.paths import default_data_dir, mlflow_dir
 
 EXPERIMENT = "backtests"
 
@@ -62,3 +65,34 @@ def log_backtest(
                 mlflow.log_metrics({k: float(v) for k, v in metrics.items()})
                 mlflow.log_metric("seconds", result.seconds.get(int(fold), float("nan")))
         return parent.info.run_id
+
+
+def load_saved(directory: Path) -> tuple[BacktestResult, dict, dict[str, Path]]:
+    """Rebuild a backtest written by ``write_outputs`` (for example by the CI workflow)."""
+    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    result = BacktestResult(
+        model=summary["model"],
+        quantiles=tuple(summary["quantiles"]),
+        timezone=summary["timezone"],
+        predictions=pd.read_parquet(directory / "predictions.parquet"),
+        scales={int(k): v for k, v in summary["naive_scale_per_fold"].items()},
+        seconds={int(k): v for k, v in summary["seconds_per_fold"].items()},
+    )
+    files = {path.stem: path for path in sorted(directory.iterdir()) if path.is_file()}
+    return result, summary["params"], files
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Log backtests saved on disk (e.g. downloaded from CI) to the local MLflow store."""
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("directories", nargs="+", type=Path, help="data/backtests/<model>")
+    parser.add_argument("--data-dir", type=Path, default=default_data_dir())
+    args = parser.parse_args(argv)
+    for directory in args.directories:
+        result, params, files = load_saved(directory)
+        run_id = log_backtest(args.data_dir, result, params, files)
+        print(f"{result.model}: logged as run {run_id}")
+
+
+if __name__ == "__main__":
+    main()
