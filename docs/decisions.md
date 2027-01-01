@@ -279,3 +279,19 @@ stable: 48 to 50 of them are in each calendar year's own top 50. Fewer than 2 % 
 zone-hours are empty, so relative errors stay meaningful, whereas half of all zone-hours
 citywide have no pickup. Fifty series keep Prophet (one model per zone) and the TFT
 affordable. The remaining 213 zones share less than 10 % of the demand.
+
+## D-023 · Conformal calibration of the LightGBM intervals
+
+**Context.** The first LightGBM backtest put 76 % of actual values inside its P10-P90
+interval instead of 80 %: quantile boosters fitted on past data are a little overconfident
+on new months.
+
+**Decision.** The interval is widened by conformalized quantile regression (Romano et al.,
+2019), in its scaled form. On the two validation months held out of each fold's training,
+every hour gets the score max(P10 - y, y - P90) / (P90 - P10); each forecast interval is
+then widened on both sides by the 80th percentile of these scores times its own width. The
+median is unchanged.
+
+**Why.** The method is simple, model-agnostic and guarantees the nominal coverage on data
+that look like the calibration months. Scaling by the width keeps the intervals of quiet
+zones narrow and those of busy zones wide, where a fixed number of pickups would not.

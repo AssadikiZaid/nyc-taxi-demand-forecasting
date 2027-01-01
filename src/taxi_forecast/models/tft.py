@@ -41,11 +41,11 @@ class TFT:
         quantiles: tuple[float, ...] = (0.1, 0.5, 0.9),
         weather_features: tuple[str, ...] = ("temperature_2m", "precipitation", "snowfall"),
         history_days: int = 730,
-        epochs: int = 8,
+        epochs: int = 20,
         max_samples_per_ts: int = 1000,
         hidden_size: int = 32,
         batch_size: int = 256,
-        learning_rate: float = 1e-3,
+        learning_rate: float = 3e-3,
         timezone: str = "America/New_York",
         seed: int = 42,
     ) -> None:

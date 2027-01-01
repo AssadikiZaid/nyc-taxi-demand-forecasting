@@ -64,3 +64,20 @@ def test_misuse_is_reported(model, base):
         model.predict(base, target_grid(pd.DatetimeIndex([ORIGIN]), 24, [3]))
     with pytest.raises(RuntimeError, match="fit"):
         LightGBMQuantile().predict(base, target_grid(pd.DatetimeIndex([ORIGIN]), 24, [1]))
+
+
+def test_conformal_calibration_widens_too_narrow_intervals(base):
+    small = {"num_leaves": 15, "min_data_in_leaf": 20}
+    train = base[base.hour_utc < ORIGIN]
+    kwargs = dict(weather_features=WEATHER, validation_months=1, max_rounds=30, params=small)
+    raw = LightGBMQuantile(QUANTILES, calibrate=False, **kwargs).fit(train)
+    calibrated = LightGBMQuantile(QUANTILES, calibrate=True, **kwargs).fit(train)
+    grid = target_grid(pd.DatetimeIndex([ORIGIN]), 24, [1, 2])
+
+    narrow = raw.predict(base, grid)
+    wide = calibrated.predict(base, grid)
+
+    assert raw.conformal_ == 0.0
+    assert np.allclose(narrow["p50"], wide["p50"])
+    widened = calibrated.conformal_ > 0
+    assert ((wide["p90"] - wide["p10"]) >= (narrow["p90"] - narrow["p10"]) - 1e-9).all() == widened

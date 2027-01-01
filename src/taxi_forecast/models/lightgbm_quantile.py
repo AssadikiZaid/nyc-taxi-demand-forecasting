@@ -8,6 +8,13 @@ number of trees is chosen by early stopping on the last months of the training d
 are left out of the trees (the lag features still bring the latest hours at forecast time;
 ``refit=True`` retrains on every hour, at twice the cost). Quantiles are sorted around the
 median if they cross.
+
+Quantile boosters tend to give intervals that are too narrow on new data. With
+``calibrate=True`` (the default) the P10-P90 interval is widened by conformalized quantile
+regression (Romano et al., 2019) on those held-out months: each validation hour gets the
+score max(P10 - y, y - P90) divided by the interval width, and every interval is then
+widened on both sides by the 80th percentile of the scores times its width, so that about
+80 % of held-out values fall inside (D-023).
 """
 
 from __future__ import annotations
@@ -55,6 +62,7 @@ class LightGBMQuantile:
         max_rounds: int = 1000,
         early_stopping_rounds: int = 50,
         refit: bool = False,
+        calibrate: bool = True,
         timezone: str = "America/New_York",
         params: dict | None = None,
         name: str = "lightgbm",
@@ -68,6 +76,8 @@ class LightGBMQuantile:
         self.max_rounds = max_rounds
         self.early_stopping_rounds = early_stopping_rounds
         self.refit = refit
+        self.calibrate = calibrate
+        self.conformal_: float = 0.0
         self.timezone = timezone
         self.boosting = {**DEFAULT_PARAMS, **(params or {})}
         self.name = name
@@ -86,6 +96,8 @@ class LightGBMQuantile:
             "weather": ",".join(self.weather_features) or "none",
             "validation_months": self.validation_months,
             "refit": self.refit,
+            "calibrate": self.calibrate,
+            "conformal_widening": round(self.conformal_, 4),
             **{key: value for key, value in self.boosting.items() if key != "verbosity"},
             **{f"rounds_{quantile_column(q)}": r for q, r in self.best_rounds_.items()},
         }
@@ -127,7 +139,26 @@ class LightGBMQuantile:
                     params, lgb.Dataset(frame[self.features], frame["pickups"]), rounds
                 )
             self.boosters_[level] = booster
+
+        self.conformal_ = 0.0
+        if self.calibrate and self.validation_months and not self.refit:
+            self.conformal_ = self._conformal_widening(valid)
         return self
+
+    def _interval(self, rows: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+        """Return the raw lowest and highest quantile forecasts of ``rows``."""
+        low, high = self.boosters_[self.quantiles[0]], self.boosters_[self.quantiles[-1]]
+        return low.predict(rows[self.features]), high.predict(rows[self.features])
+
+    def _conformal_widening(self, valid: pd.DataFrame) -> float:
+        """Return the widening factor that gives the nominal coverage on ``valid``."""
+        low, high = self._interval(valid)
+        width = np.maximum(high - low, 1.0)
+        actual = valid["pickups"].to_numpy(dtype=float)
+        scores = np.maximum(low - actual, actual - high) / width
+        target = self.quantiles[-1] - self.quantiles[0]  # 0.8 for P10-P90
+        level = min(1.0, np.ceil((len(scores) + 1) * target) / len(scores))
+        return float(np.quantile(scores, level))
 
     def predict(self, history: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
         """Return the quantile forecasts of every row of ``grid``."""
@@ -151,6 +182,10 @@ class LightGBMQuantile:
         values = np.column_stack(
             [self.boosters_[level].predict(rows[self.features]) for level in self.quantiles]
         )
+        if self.conformal_:
+            widening = self.conformal_ * np.maximum(values[:, -1] - values[:, 0], 1.0)
+            values[:, 0] -= widening
+            values[:, -1] += widening
         values = uncross(np.clip(values, 0, None), self.quantiles.index(0.5))
         result = grid[PREDICTION_KEYS].reset_index(drop=True)
         result[[quantile_column(level) for level in self.quantiles]] = values
