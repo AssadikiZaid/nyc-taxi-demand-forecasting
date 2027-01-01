@@ -1,0 +1,74 @@
+# Build the API bundle and image, push it to Artifact Registry and deploy it to Cloud Run.
+# Runs on a version tag (v*) or by hand. Authentication uses Workload Identity Federation:
+# GitHub's OIDC token is exchanged for short-lived Google credentials, so no key is stored.
+# One-time Google Cloud setup: scripts/gcp_setup.sh and docs/deployment.md.
+name: Deploy
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  REGION: ${{ vars.GCP_REGION }}
+  SERVICE: nyc-taxi-forecast
+  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/nyc-taxi/api
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get the base table and the backtest results
+        run: |
+          git fetch --depth 1 origin data backtest-results
+          mkdir -p data/raw data/backtests
+          git show origin/data:base_hourly.tar.gz | tar -xz -C data
+          for model in $(git ls-tree --name-only origin/backtest-results results/); do
+            name=$(basename "$model")
+            mkdir -p "data/backtests/$name"
+            git show "origin/backtest-results:results/$name/summary.json" > "data/backtests/$name/summary.json"
+          done
+          curl -sSfL -o data/raw/taxi_zone_lookup.csv \
+            https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+
+      - name: Build the serving bundle
+        run: |
+          uv sync --locked --extra models
+          uv run python -m taxi_forecast.serving.bundle
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push the image
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -f docker/Dockerfile -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+          docker push --all-tags "$IMAGE"
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy "$SERVICE" --image "$IMAGE:$GITHUB_SHA" --region "$REGION" \
+            --allow-unauthenticated --port 8080 --memory 1Gi --cpu 1 \
+            --min-instances 0 --max-instances 2 --quiet
+
+      - name: Check the deployed service
+        run: |
+          url=$(gcloud run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)')
+          curl -sSf "$url/health"
+          echo "Deployed at $url" >> "$GITHUB_STEP_SUMMARY"
