@@ -12,8 +12,9 @@ The bundle (``data/serving/`` by default) contains:
 
 - ``manifest.json``: period, folds, zones, quantiles, horizon;
 - ``folds/<n>/``: the LightGBM boosters of fold n (``LightGBMQuantile.save``);
-- ``history.parquet``: the base table of the forecast zones over the test year, plus the
-  three weeks before it that the lag features need;
+- ``history.parquet``: the pickups and model inputs of the forecast zones over the test
+  year and the three weeks before it, lag features included (computed here once, so the
+  API does no feature engineering at start-up and stays within 512 MB of memory);
 - ``zones.json``: id, name and borough of each forecast zone, busiest first;
 - ``results.json``: the backtest metrics of every model, for the interface.
 
@@ -37,7 +38,8 @@ from taxi_forecast.evaluation.folds import make_folds
 from taxi_forecast.evaluation.report import load_summaries
 from taxi_forecast.evaluation.zones import top_zones
 from taxi_forecast.features import base_table
-from taxi_forecast.models.lightgbm_quantile import LightGBMQuantile
+from taxi_forecast.features.lags import LAG_FEATURES
+from taxi_forecast.models.lightgbm_quantile import CALENDAR_FEATURES, LightGBMQuantile
 from taxi_forecast.paths import default_data_dir, zone_lookup_file
 
 logger = logging.getLogger(__name__)
@@ -79,7 +81,11 @@ def build(config: ProjectConfig, data_dir: Path, output: Path) -> dict:
         logger.info("%s: model saved", fold.label)
 
     history_start = test_start.tz_convert("UTC") - pd.Timedelta(LEAD_DAYS, unit="D")
-    history = base[base["hour_utc"] >= history_start].reset_index(drop=True)
+    # Only what the served model reads, in small types: the API runs in 512 MB of memory.
+    columns = ["zone_id", "hour_utc", "pickups", *(c for c in CALENDAR_FEATURES if c in base)]
+    history = base.loc[base["hour_utc"] >= history_start, columns].reset_index(drop=True)
+    history = history.astype({"zone_id": "int16", "pickups": "int32"})
+    history = model.design(history).astype(dict.fromkeys(LAG_FEATURES, "float32"))
     history.to_parquet(output / "history.parquet", index=False)
 
     lookup = pd.read_csv(zone_lookup_file(data_dir)).set_index("LocationID")

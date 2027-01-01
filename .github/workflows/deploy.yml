@@ -1,7 +1,7 @@
-# Build the API bundle and image, push it to Artifact Registry and deploy it to Cloud Run.
-# Runs on a version tag (v*) or by hand. Authentication uses Workload Identity Federation:
-# GitHub's OIDC token is exchanged for short-lived Google credentials, so no key is stored.
-# One-time Google Cloud setup: scripts/gcp_setup.sh and docs/deployment.md.
+# Build the API bundle and image, publish the image on GitHub Container Registry and
+# redeploy the service on Render, which runs it on its free instance type. Runs on a
+# version tag (v*) or by hand. The image is tested (health check and one forecast) before
+# it is published. See docs/deployment.md.
 name: Deploy
 
 on:
@@ -11,13 +11,10 @@ on:
 
 permissions:
   contents: read
-  id-token: write
+  packages: write
 
 env:
-  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-  REGION: ${{ vars.GCP_REGION }}
-  SERVICE: nyc-taxi-forecast
-  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/nyc-taxi/api
+  IMAGE: ghcr.io/assadikizaid/nyc-taxi-forecast
 
 jobs:
   deploy:
@@ -31,10 +28,10 @@ jobs:
           git fetch --depth 1 origin data backtest-results
           mkdir -p data/raw data/backtests
           git show origin/data:base_hourly.tar.gz | tar -xz -C data
-          for model in $(git ls-tree --name-only origin/backtest-results results/); do
-            name=$(basename "$model")
-            mkdir -p "data/backtests/$name"
-            git show "origin/backtest-results:results/$name/summary.json" > "data/backtests/$name/summary.json"
+          for path in $(git ls-tree --name-only origin/backtest-results results/); do
+            model=$(basename "$path")
+            mkdir -p "data/backtests/$model"
+            git show "origin/backtest-results:results/$model/summary.json" > "data/backtests/$model/summary.json"
           done
           curl -sSfL -o data/raw/taxi_zone_lookup.csv \
             https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv
@@ -48,27 +45,31 @@ jobs:
           uv sync --locked --extra models
           uv run python -m taxi_forecast.serving.bundle
 
-      - uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v2
-
-      - name: Build and push the image
+      - name: Build the image
         run: |
-          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
-          docker build -f docker/Dockerfile -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+          docker build -f docker/Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
+
+      - name: Test the image
+        run: |
+          docker run -d --name api -p 8080:8080 --memory 512m "$IMAGE:latest"
+          for attempt in $(seq 1 30); do curl -sf localhost:8080/health && break; sleep 2; done
+          curl -sSf -X POST localhost:8080/forecast -H 'Content-Type: application/json' \
+            -d '{"date": "2026-03-10", "horizon": 24}' | head -c 300
+          docker stats --no-stream api
+
+      - name: Publish the image
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker push --all-tags "$IMAGE"
 
-      - name: Deploy to Cloud Run
+      - name: Redeploy on Render
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
         run: |
-          gcloud run deploy "$SERVICE" --image "$IMAGE:$GITHUB_SHA" --region "$REGION" \
-            --allow-unauthenticated --port 8080 --memory 1Gi --cpu 1 \
-            --min-instances 0 --max-instances 2 --quiet
-
-      - name: Check the deployed service
-        run: |
-          url=$(gcloud run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)')
-          curl -sSf "$url/health"
-          echo "Deployed at $url" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "No RENDER_DEPLOY_HOOK secret yet: image published, Render not notified."
+          else
+            curl -sSf -X POST "$RENDER_DEPLOY_HOOK" > /dev/null && echo "Render deploy triggered."
+          fi

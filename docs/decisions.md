@@ -309,3 +309,17 @@ rare storms that matter (D-017, data notes) are too few to learn from.
 production it would need no weather forecast, so its backtest score is what it would
 really achieve. The weather features stay available, and the comparison stays in the
 results table.
+
+## D-025 · Render instead of Cloud Run
+
+**Context.** Cloud Run needs a Google Cloud billing account backed by a payment card, even
+within its free tier or the free trial (which also places a temporary hold on the card).
+
+**Decision.** The API is deployed on Render's free instance type, from an image built and
+tested by GitHub Actions and published on GitHub Container Registry.
+
+**Why.** It costs nothing and needs no card, and it keeps the same delivery chain: a
+container image built in CI, tested, published and rolled out automatically. The free
+instance sleeps after 15 minutes idle and has 512 MB of memory, so the API was slimmed to
+fit (features precomputed in the bundle, lean history, row filtering per request). The
+image does not depend on Render and would run on Cloud Run unchanged.

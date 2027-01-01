@@ -11,6 +11,7 @@ import pandas as pd
 
 from taxi_forecast.evaluation.folds import daily_origins, target_grid
 from taxi_forecast.evaluation.metrics import quantile_column
+from taxi_forecast.features.lags import LAG_FEATURES
 from taxi_forecast.models.lightgbm_quantile import LightGBMQuantile
 
 
@@ -20,7 +21,11 @@ class ForecastRequestError(ValueError):
 
 @dataclass
 class ServingModel:
-    """The fold models, the recent history and the zone metadata of a bundle."""
+    """The fold models, the recent history and the zone metadata of a bundle.
+
+    ``history`` holds the recent pickups with every model input already computed, once at
+    start-up: the features of an hour do not depend on the forecast origin.
+    """
 
     manifest: dict
     models: dict[int, LightGBMQuantile]
@@ -37,6 +42,8 @@ class ServingModel:
             for fold in manifest["folds"]
         }
         history = pd.read_parquet(directory / "history.parquet")
+        if not set(LAG_FEATURES) <= set(history.columns):  # raw history: compute the inputs
+            history = next(iter(models.values())).design(history)
         zones = json.loads((directory / "zones.json").read_text(encoding="utf-8"))
         results_file = directory / "results.json"
         results = (
@@ -96,10 +103,10 @@ class ServingModel:
         origin = daily_origins(day, day, hour_local, self.timezone)[0]
         grid = target_grid(pd.DatetimeIndex([origin]), horizon, sorted(zones))
         model = self.models[self.fold_of(origin)]
-        forecast = model.predict(self.history, grid)
-        actual = self.history[["zone_id", "hour_utc", "pickups"]].rename(
-            columns={"pickups": "actual"}
-        )
+        forecast = model.predict(self.history, grid, design=self.history)
+        hours = self.history["hour_utc"].isin(grid["hour_utc"].unique())
+        actual = self.history.loc[hours, ["zone_id", "hour_utc", "pickups"]]
+        actual = actual.rename(columns={"pickups": "actual"})
         forecast = forecast.merge(actual, on=["zone_id", "hour_utc"], how="left")
         forecast["hour_local"] = forecast["hour_utc"].dt.tz_convert(self.timezone)
         columns = [quantile_column(level) for level in self.manifest["quantiles"]]

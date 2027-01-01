@@ -18,7 +18,7 @@ enriched with hourly weather and a holiday calendar.
 Four approaches will be compared on the same rolling-origin backtest: a seasonal naive
 baseline, Prophet (one model per zone), a global LightGBM model on lag features, and a
 Temporal Fusion Transformer (Darts). The best one is served by a containerized FastAPI
-service on Google Cloud Run, retrained monthly by Airflow and monitored for drift with
+service on Render, retrained monthly by Airflow and monitored for drift with
 Evidently.
 
 ## Results
@@ -55,7 +55,7 @@ baseline. The analysis behind these choices is in
 | 4 | Global LightGBM with lag features and quantile objectives | Done |
 | 5 | Prophet and TFT on the same folds | Done |
 | 6 | FastAPI service, web interface and Docker image | Done |
-| 7 | CI/CD and deployment to Cloud Run | Not started |
+| 7 | CI/CD and deployment (GitHub Actions, GitHub Container Registry, Render) | In progress |
 | 8 | Airflow monthly retraining and Evidently drift reports | Not started |
 | 9 | Documentation and architecture diagram | Not started |
 

@@ -1,38 +1,40 @@
-# Deployment to Cloud Run
+# Deployment
 
-The API runs on Google Cloud Run: a container that starts on the first request and scales
-to zero when idle, so a demo like this one stays within the free tier. The **Deploy**
-workflow (`.github/workflows/deploy.yml`) builds the serving bundle from the `data` and
-`backtest-results` branches, builds the Docker image, pushes it to Artifact Registry and
-deploys it. It runs when a version tag (`v*`) is pushed, or by hand from the Actions tab.
+The API runs on **Render**, which hosts Docker containers on a free instance type with no
+payment method: 512 MB of memory, 0.1 CPU, an `onrender.com` address with HTTPS. A free
+service goes to sleep after 15 minutes without traffic and takes about a minute to wake up
+on the next request, which is fine for a demonstration.
 
-GitHub authenticates to Google Cloud with **Workload Identity Federation**: each run
-exchanges its short-lived GitHub OIDC token for short-lived Google credentials. No service
-account key exists, so none can leak, and the provider only trusts runs of this repository.
+Cloud Run was the first choice (it scales to zero and has a monthly free tier), but it
+needs a billing account backed by a payment card, which this project avoids (D-025). The
+image is a standard container listening on `$PORT`, so it would run on Cloud Run unchanged.
 
-## One-time setup (about 20 minutes)
+## How a deployment works
 
-1. **Project and billing.** In the Google Cloud console, create a project (for example
-   `nyc-taxi-forecast`) and link it to a billing account. Cloud Run, Artifact Registry and
-   Workload Identity Federation cost nothing at this scale, but Cloud Run needs billing
-   enabled.
-2. **Budget alert.** Billing > Budgets & alerts > Create budget: scope the new project, a
-   monthly budget of 5 USD, alerts at 50 %, 90 % and 100 %. It sends an email before any
-   real cost.
-3. **Setup script.** Open Cloud Shell (the `>_` icon at the top of the console), upload
-   `scripts/gcp_setup.sh` or paste it, then run `bash gcp_setup.sh <project-id>`. It enables
-   the APIs, creates the `nyc-taxi` image repository in `europe-west1`, the
-   `github-deployer` service account with three roles (Cloud Run admin, Artifact Registry
-   writer, service account user) and the identity provider.
-4. **GitHub variables.** The script prints four values; add each one under the repository's
-   Settings > Secrets and variables > Actions > Variables: `GCP_PROJECT_ID`, `GCP_REGION`,
-   `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT`. They are identifiers, not secrets.
-5. **First deployment.** Actions > Deploy > Run workflow. The summary of the run shows the
-   public URL of the service; `/` is the web interface and `/docs` the API documentation.
+The **Deploy** workflow (`.github/workflows/deploy.yml`) runs on a version tag (`v*`) or by
+hand from the Actions tab:
 
-## Service settings
+1. it builds the serving bundle from the `data` and `backtest-results` branches (the four
+   fold models of the served LightGBM, the recent history with its features, the zone
+   metadata and the backtest metrics);
+2. it builds the image and tests it with a 512 MB memory limit, as on Render: health check
+   and one full forecast;
+3. it publishes the image on GitHub Container Registry as
+   `ghcr.io/assadikizaid/nyc-taxi-forecast` (tags `latest` and the commit);
+4. it calls Render's deploy hook, and Render pulls the new `latest` image.
 
-One instance at most two, 1 vCPU and 1 GiB of memory, scaled to zero when idle, public
-(no authentication), region `europe-west1`. The image holds the four fold models of the
-served LightGBM, the recent history of the 50 zones and the zone shapes; it does not read
-any external data at run time.
+The API keeps its memory use around 400 MB: the lag features are computed once when the
+bundle is built, the history holds only the columns the model reads, and each forecast
+only touches the rows of its 24 hours.
+
+## One-time setup (about 5 minutes, free, no card)
+
+1. Run the Deploy workflow once (Actions > Deploy > Run workflow) to publish the image.
+2. On GitHub, open the package `nyc-taxi-forecast` (profile > Packages), then Package
+   settings > Change visibility > Public, so that Render can pull it without credentials.
+3. Sign up on render.com with the GitHub account, then New > Web Service > Existing image,
+   image URL `ghcr.io/assadikizaid/nyc-taxi-forecast:latest`, instance type **Free**,
+   region Frankfurt, and create the service. Render sets `PORT`, which the image uses.
+4. In the service's Settings, copy the **Deploy Hook** URL and add it to the repository as
+   the secret `RENDER_DEPLOY_HOOK` (Settings > Secrets and variables > Actions > New
+   repository secret). From then on, every run of the Deploy workflow updates the service.

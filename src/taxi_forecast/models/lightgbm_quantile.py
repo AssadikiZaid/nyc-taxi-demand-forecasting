@@ -104,11 +104,14 @@ class LightGBMQuantile:
             **{f"rounds_{quantile_column(q)}": r for q, r in self.best_rounds_.items()},
         }
 
-    def _design(self, history: pd.DataFrame) -> pd.DataFrame:
-        """Return the features of every row of ``history``, sorted by zone and hour."""
+    def design(self, history: pd.DataFrame) -> pd.DataFrame:
+        """Return ``history`` with every model input, sorted by zone and hour.
+
+        The features of an hour only depend on earlier hours, not on the forecast origin, so
+        the result can be computed once and reused for many forecasts (as the API does).
+        """
         frame = add_lag_features(history)
         frame["month"] = frame["hour_utc"].dt.tz_convert(self.timezone).dt.month.astype("int8")
-        frame["zone_id"] = pd.Categorical(frame["zone_id"], categories=self.zones_)
         for column in CALENDAR_FEATURES:
             if frame[column].dtype == bool:
                 frame[column] = frame[column].astype("int8")
@@ -117,7 +120,8 @@ class LightGBMQuantile:
     def fit(self, history: pd.DataFrame) -> LightGBMQuantile:
         """Train one booster per quantile on ``history``."""
         self.zones_ = sorted(int(zone) for zone in history["zone_id"].unique())
-        frame = self._design(history).dropna(subset=LAG_FEATURES)
+        frame = self.design(history).dropna(subset=LAG_FEATURES)
+        frame["zone_id"] = pd.Categorical(frame["zone_id"], categories=self.zones_)
         cutoff = frame["hour_utc"].max() - pd.DateOffset(months=self.validation_months)
         train, valid = frame[frame["hour_utc"] <= cutoff], frame[frame["hour_utc"] > cutoff]
         if train.empty or (self.validation_months and valid.empty):
@@ -198,8 +202,13 @@ class LightGBMQuantile:
         level = min(1.0, np.ceil((len(scores) + 1) * target) / len(scores))
         return float(np.quantile(scores, level))
 
-    def predict(self, history: pd.DataFrame, grid: pd.DataFrame) -> pd.DataFrame:
-        """Return the quantile forecasts of every row of ``grid``."""
+    def predict(
+        self, history: pd.DataFrame, grid: pd.DataFrame, design: pd.DataFrame | None = None
+    ) -> pd.DataFrame:
+        """Return the quantile forecasts of every row of ``grid``.
+
+        ``design``, the output of ``design(history)``, saves recomputing the features.
+        """
         if not self.boosters_:
             raise RuntimeError("call fit() before predict()")
         if grid["step"].max() > 24:
@@ -208,8 +217,8 @@ class LightGBMQuantile:
         if unknown:
             raise ValueError(f"zones {sorted(unknown)} were not in the training data")
 
-        frame = self._design(history)
-        frame["zone_id"] = frame["zone_id"].astype("int64")
+        frame = self.design(history) if design is None else design
+        frame = frame[frame["hour_utc"].isin(grid["hour_utc"].unique())]  # rows needed only
         rows = grid[PREDICTION_KEYS].merge(
             frame[["hour_utc", *self.features]], on=["zone_id", "hour_utc"], how="left"
         )
