@@ -119,3 +119,10 @@ def test_the_interface_is_served_at_the_root(client):
 
     assert response.status_code == 200
     assert "<title>NYC Taxi Demand Forecast</title>" in response.text
+
+
+def test_the_zone_shapes_are_served(client):
+    shapes = client.get("/zones.geojson").json()
+
+    assert shapes["type"] == "FeatureCollection"
+    assert len(shapes["features"]) == 263

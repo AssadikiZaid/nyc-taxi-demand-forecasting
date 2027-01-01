@@ -22,7 +22,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 from taxi_forecast.serving.forecaster import ForecastRequestError, ServingModel
@@ -30,6 +30,7 @@ from taxi_forecast.serving.forecaster import ForecastRequestError, ServingModel
 BUNDLE_ENV = "TAXI_FORECAST_BUNDLE"
 DEFAULT_BUNDLE = Path(__file__).resolve().parents[3] / "data" / "serving"
 INTERFACE = Path(__file__).with_name("static") / "index.html"
+ZONE_SHAPES = Path(__file__).with_name("static") / "taxi_zones.geojson"
 
 
 class Zone(BaseModel):
@@ -100,6 +101,10 @@ def create_app(bundle_dir: Path | None = None) -> FastAPI:
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def interface() -> str:
         return INTERFACE.read_text(encoding="utf-8")
+
+    @app.get("/zones.geojson", include_in_schema=False)
+    def zone_shapes() -> FileResponse:
+        return FileResponse(ZONE_SHAPES, media_type="application/geo+json")
 
     @app.get("/health")
     def health(request: Request) -> dict:

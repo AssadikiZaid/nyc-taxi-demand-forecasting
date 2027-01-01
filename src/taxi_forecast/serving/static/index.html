@@ -34,6 +34,8 @@
   .legend { display: flex; gap: 18px; font-size: 13px; color: var(--muted); margin-bottom: 6px; flex-wrap: wrap; }
   .key { display: inline-block; width: 14px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
   #chart { width: 100%; height: 320px; display: block; }
+  #map { width: 100%; height: 460px; display: block; }
+  #map path { cursor: pointer; }
   #tooltip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--line);
              border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
              display: none; font-variant-numeric: tabular-nums; z-index: 10; }
@@ -81,6 +83,13 @@
   </div>
 
   <div class="card">
+    <h2>Map of the day</h2>
+    <svg id="map" role="img" aria-label="Map of forecast pickups by taxi zone"></svg>
+    <p class="note">Shade: forecast pickups over the day (darker is busier). Grey zones are not
+      forecast. Click a zone to see its hours. Zone shapes: NYC Taxi and Limousine Commission.</p>
+  </div>
+
+  <div class="card">
     <h2>All zones that day</h2>
     <div class="scroll">
       <table>
@@ -116,7 +125,7 @@ const fmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const pct = v => (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + " %";
 const $ = id => document.getElementById(id);
 const cache = new Map();
-let zones = [], current = null;
+let zones = [], current = null, shapes = null;
 
 async function getJSON(url, options) {
   const response = await fetch(url, options);
@@ -147,6 +156,7 @@ function drawChart(hours) {
   const svg = $("chart"), W = svg.clientWidth, H = svg.clientHeight;
   const m = { top: 10, right: 12, bottom: 28, left: 52 };
   const iw = W - m.left - m.right, ih = H - m.top - m.bottom;
+  if (iw <= 0 || ih <= 0) return;  // not laid out yet; the resize handler redraws
   const maxY = Math.max(...hours.map(h => Math.max(h.p90 ?? 0, h.p50, h.actual ?? 0))) * 1.08 || 1;
   const x = i => m.left + (hours.length === 1 ? iw / 2 : (i * iw) / (hours.length - 1));
   const y = v => m.top + ih - (v / maxY) * ih;
@@ -158,8 +168,9 @@ function drawChart(hours) {
     out += `<line x1="${m.left}" x2="${W - m.right}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/>`;
     out += `<text x="${m.left - 8}" y="${y(t) + 4}" text-anchor="end" font-size="12" fill="var(--muted)">${fmt.format(t)}</text>`;
   }
+  const every = iw < 420 ? 6 : 3;  // fewer hour labels on a phone
   hours.forEach((h, i) => {
-    if (i % 3 === 0) out += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--muted)">${label(h)}</text>`;
+    if (i % every === 0) out += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--muted)">${label(h)}</text>`;
   });
   if (hours[0].p10 !== null) {
     const top = hours.map((h, i) => `${x(i)},${y(h.p90)}`).join(" ");
@@ -199,6 +210,56 @@ function niceTicks(max) {
   const ticks = [];
   for (let v = 0; v <= max; v += mult * step) ticks.push(v);
   return ticks;
+}
+
+function drawMap(data) {
+  const svg = $("map");
+  if (!shapes) return;
+  const W = svg.clientWidth, H = svg.clientHeight, pad = 8;
+  const totals = new Map(data.zones.map(z => [z.zone_id, {
+    f: z.hours.reduce((s, h) => s + h.p50, 0), a: z.hours.reduce((s, h) => s + (h.actual ?? 0), 0),
+    name: z.name, borough: z.borough }]));
+  const rings = f => f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const f of shapes.features) {
+    if (!totals.has(f.properties.id)) continue;
+    for (const poly of rings(f)) for (const [lon, lat] of poly[0]) {
+      x0 = Math.min(x0, lon); x1 = Math.max(x1, lon); y0 = Math.min(y0, lat); y1 = Math.max(y1, lat);
+    }
+  }
+  const k = Math.cos(((y0 + y1) / 2) * Math.PI / 180);
+  const scale = Math.min((W - 2 * pad) / ((x1 - x0) * k), (H - 2 * pad) / (y1 - y0));
+  const ox = (W - (x1 - x0) * k * scale) / 2, oy = (H - (y1 - y0) * scale) / 2;
+  const pt = ([lon, lat]) => `${(ox + (lon - x0) * k * scale).toFixed(1)},${(oy + (y1 - lat) * scale).toFixed(1)}`;
+  const max = Math.max(...[...totals.values()].map(t => t.f));
+  const selected = $("zone").value;
+  let out = "";
+  for (const f of shapes.features) {
+    const id = f.properties.id, t = totals.get(id);
+    const d = rings(f).map(poly => poly.map(ring => "M" + ring.map(pt).join("L") + "Z").join("")).join("");
+    const fill = t ? `fill="var(--forecast)" fill-opacity="${(0.12 + 0.83 * Math.sqrt(t.f / max)).toFixed(2)}"`
+                   : `fill="var(--line)" fill-opacity="0.6"`;
+    const stroke = String(id) === selected ? `stroke="var(--ink)" stroke-width="2"` : `stroke="var(--surface)" stroke-width="0.6"`;
+    out += `<path d="${d}" ${fill} ${stroke} data-id="${id}"/>`;
+  }
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = out;
+  const sel = svg.querySelector(`path[data-id="${selected}"]`);
+  if (sel) svg.appendChild(sel);  // draw the selected outline on top
+  const tip = $("tooltip");
+  for (const path of svg.querySelectorAll("path")) {
+    const t = totals.get(Number(path.dataset.id));
+    const f = shapes.features.find(g => g.properties.id === Number(path.dataset.id));
+    path.onmousemove = e => {
+      tip.innerHTML = `<strong>${f.properties.zone}</strong> <span style="color:var(--muted)">${f.properties.borough}</span>` +
+        (t ? `<br>Forecast ${fmt.format(t.f)}<br>Actual ${fmt.format(t.a)}` : "<br>Not forecast");
+      tip.style.display = "block";
+      tip.style.left = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8) + "px";
+      tip.style.top = e.clientY + 14 + "px";
+    };
+    path.onmouseleave = () => { tip.style.display = "none"; };
+    if (t) path.onclick = () => { $("zone").value = path.dataset.id; render(); };
+  }
 }
 
 function renderStats(hours) {
@@ -241,6 +302,7 @@ async function render() {
     drawChart(hours);
     renderStats(hours);
     renderZoneTable(data);
+    drawMap(data);
     $("status").textContent = `Model of ${"fold " + data.fold}, fitted on the hours before it.`;
   } catch (error) {
     $("status").textContent = error.message;
@@ -250,6 +312,7 @@ async function render() {
 
 async function init() {
   const [health, zoneList, results] = await Promise.all([getJSON("/health"), getJSON("/zones"), getJSON("/results")]);
+  getJSON("/zones.geojson").then(g => { shapes = g; if (current) drawMap(current); }).catch(() => {});
   zones = zoneList;
   $("zone").innerHTML = `<option value="${ALL}">All 50 zones</option>` +
     zones.map(z => `<option value="${z.id}">${z.name} (${z.borough})</option>`).join("");
@@ -263,7 +326,7 @@ async function init() {
       `<td>${(r.overall.coverage_p10_p90 * 100).toFixed(1)} %</td></tr>`).join("");
   $("day").onchange = render;
   $("zone").onchange = render;
-  window.onresize = () => current && drawChart(seriesFor(current, $("zone").value));
+  window.onresize = () => { if (current) { drawChart(seriesFor(current, $("zone").value)); drawMap(current); } };
   render();
 }
 init().catch(error => { $("status").textContent = error.message; $("status").classList.add("error"); });
