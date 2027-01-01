@@ -112,3 +112,10 @@ def test_requests_the_model_cannot_answer_are_rejected(client, payload, message)
 
 def test_an_invalid_horizon_is_rejected_by_validation(client):
     assert client.post("/forecast", json={"date": "2025-04-09", "horizon": 30}).status_code == 422
+
+
+def test_the_interface_is_served_at_the_root(client):
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert "<title>NYC Taxi Demand Forecast</title>" in response.text

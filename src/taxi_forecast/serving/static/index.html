@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NYC Taxi Demand Forecast</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --surface: #ffffff; --ink: #191919; --muted: #666666; --line: #e3e3e0;
+    --forecast: #257de0; --band: rgba(37, 125, 224, 0.16); --actual: #f47230; --good: #1f8a4c;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141414; --surface: #1e1e1e; --ink: #ececec; --muted: #a0a0a0; --line: #333333;
+            --forecast: #5aa2f0; --band: rgba(90, 162, 240, 0.20); --actual: #ff8a50; --good: #4cc27e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 20px; max-width: 760px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+          padding: 16px; margin-bottom: 16px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; }
+  label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 4px; }
+  input, select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+                  border-radius: 8px; padding: 6px 10px; min-width: 200px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+  .stat .label { font-size: 12px; color: var(--muted); }
+  .stat .value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 18px; font-size: 13px; color: var(--muted); margin-bottom: 6px; flex-wrap: wrap; }
+  .key { display: inline-block; width: 14px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  #chart { width: 100%; height: 320px; display: block; }
+  #tooltip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--line);
+             border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+             display: none; font-variant-numeric: tabular-nums; z-index: 10; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover, tr.selected { background: var(--band); }
+  .scroll { max-height: 420px; overflow: auto; }
+  .note { color: var(--muted); font-size: 13px; }
+  .error { color: var(--actual); }
+  a { color: var(--forecast); }
+  @media (max-width: 600px) { input, select { min-width: 0; width: 100%; } label { flex: 1 1 100%; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>NYC taxi demand forecast</h1>
+  <p class="sub">Hourly yellow-taxi pickups for the 50 busiest taxi zones of New York, forecast at
+    midnight for the next 24 hours with an 80&nbsp;% interval (P10&ndash;P90), next to what actually
+    happened. The model is the global LightGBM of the backtest, used on its test year.</p>
+
+  <div class="card controls">
+    <label>Day <input type="date" id="day"></label>
+    <label>Zone <select id="zone"></select></label>
+    <span class="note" id="status"></span>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="label">Forecast pickups (P50)</div><div class="value" id="s-forecast">&ndash;</div></div>
+    <div class="stat"><div class="label">Actual pickups</div><div class="value" id="s-actual">&ndash;</div></div>
+    <div class="stat"><div class="label">Error over the day</div><div class="value" id="s-error">&ndash;</div></div>
+    <div class="stat"><div class="label">Hours inside P10&ndash;P90</div><div class="value" id="s-coverage">&ndash;</div></div>
+  </div>
+
+  <div class="card">
+    <h2 id="chart-title">Forecast</h2>
+    <div class="legend">
+      <span><span class="key" style="background:var(--band)"></span>P10&ndash;P90 interval</span>
+      <span><span class="key" style="background:var(--forecast)"></span>Forecast (P50)</span>
+      <span><span class="key" style="background:var(--actual)"></span>Actual</span>
+    </div>
+    <svg id="chart" role="img" aria-label="Hourly forecast and actual pickups"></svg>
+  </div>
+
+  <div class="card">
+    <h2>All zones that day</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Zone</th><th>Borough</th><th>Forecast</th><th>Actual</th><th>Error</th></tr></thead>
+        <tbody id="zones-table"></tbody>
+      </table>
+    </div>
+    <p class="note">Click a row to see its hours. Error = (forecast &minus; actual) / actual over the day.</p>
+  </div>
+
+  <div class="card">
+    <h2>Models compared on the test year</h2>
+    <table>
+      <thead><tr><th>Model</th><th></th><th>WAPE</th><th>MAE</th><th>P10&ndash;P90 coverage</th></tr></thead>
+      <tbody id="results-table"></tbody>
+    </table>
+    <p class="note">Rolling-origin backtest, September 2025 to August 2026, one forecast per day. WAPE: total
+      absolute error divided by total demand. Coverage should be close to 80&nbsp;%. The backtest uses the
+      observed weather as if it had been forecast perfectly. TLC data are published about two months late,
+      so the service replays the test year rather than forecasting tomorrow.
+      <a href="/docs">API documentation</a> &middot;
+      <a href="https://github.com/AssadikiZaid/nyc-taxi-demand-forecasting">Source code</a></p>
+  </div>
+</main>
+<div id="tooltip"></div>
+<script>
+const MODEL_NAMES = {
+  seasonal_naive: "Seasonal naive", prophet: "Prophet", lightgbm: "LightGBM",
+  lightgbm_no_weather: "LightGBM without weather", tft: "TFT"
+};
+const ALL = "all";
+const fmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const pct = v => (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + " %";
+const $ = id => document.getElementById(id);
+const cache = new Map();
+let zones = [], current = null;
+
+async function getJSON(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) throw new Error((await response.json()).detail || response.statusText);
+  return response.json();
+}
+
+async function forecastFor(day) {
+  if (!cache.has(day)) {
+    cache.set(day, getJSON("/forecast", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date: day })
+    }));
+  }
+  return cache.get(day);
+}
+
+function seriesFor(data, zone) {
+  if (zone !== ALL) return data.zones.find(z => z.zone_id === Number(zone)).hours;
+  // City view: sums of medians and actuals. Sums of P10 or P90 are not quantiles of the total.
+  return data.zones[0].hours.map((h, i) => ({
+    hour_local: h.hour_local, p10: null, p90: null,
+    p50: data.zones.reduce((s, z) => s + z.hours[i].p50, 0),
+    actual: data.zones.reduce((s, z) => s + (z.hours[i].actual ?? 0), 0)
+  }));
+}
+
+function drawChart(hours) {
+  const svg = $("chart"), W = svg.clientWidth, H = svg.clientHeight;
+  const m = { top: 10, right: 12, bottom: 28, left: 52 };
+  const iw = W - m.left - m.right, ih = H - m.top - m.bottom;
+  const maxY = Math.max(...hours.map(h => Math.max(h.p90 ?? 0, h.p50, h.actual ?? 0))) * 1.08 || 1;
+  const x = i => m.left + (hours.length === 1 ? iw / 2 : (i * iw) / (hours.length - 1));
+  const y = v => m.top + ih - (v / maxY) * ih;
+  const ticks = niceTicks(maxY);
+  const label = h => new Date(h.hour_local).toLocaleTimeString("en-US",
+    { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/New_York" });
+  let out = "";
+  for (const t of ticks) {
+    out += `<line x1="${m.left}" x2="${W - m.right}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/>`;
+    out += `<text x="${m.left - 8}" y="${y(t) + 4}" text-anchor="end" font-size="12" fill="var(--muted)">${fmt.format(t)}</text>`;
+  }
+  hours.forEach((h, i) => {
+    if (i % 3 === 0) out += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--muted)">${label(h)}</text>`;
+  });
+  if (hours[0].p10 !== null) {
+    const top = hours.map((h, i) => `${x(i)},${y(h.p90)}`).join(" ");
+    const bottom = hours.map((h, i) => `${x(i)},${y(h.p10)}`).reverse().join(" ");
+    out += `<polygon points="${top} ${bottom}" fill="var(--band)"/>`;
+  }
+  const path = key => hours.map((h, i) => (h[key] === null ? "" : `${i ? "L" : "M"}${x(i)},${y(h[key])}`)).join("");
+  out += `<path d="${path("p50")}" fill="none" stroke="var(--forecast)" stroke-width="2"/>`;
+  out += `<path d="${path("actual")}" fill="none" stroke="var(--actual)" stroke-width="2"/>`;
+  hours.forEach((h, i) => {
+    if (h.actual !== null) out += `<circle cx="${x(i)}" cy="${y(h.actual)}" r="3" fill="var(--actual)" stroke="var(--surface)" stroke-width="1.5"/>`;
+  });
+  out += `<line id="cross" y1="${m.top}" y2="${m.top + ih}" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/>`;
+  out += `<rect x="${m.left}" y="${m.top}" width="${iw}" height="${ih}" fill="transparent" id="hit"/>`;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = out;
+
+  const tip = $("tooltip"), cross = svg.querySelector("#cross");
+  svg.querySelector("#hit").onmousemove = e => {
+    const rect = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(hours.length - 1, Math.round(((e.clientX - rect.left - m.left) / iw) * (hours.length - 1))));
+    const h = hours[i];
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    tip.innerHTML = `<strong>${label(h)}</strong><br>Forecast ${fmt.format(h.p50)}` +
+      (h.p10 !== null ? ` <span style="color:var(--muted)">(${fmt.format(h.p10)}&ndash;${fmt.format(h.p90)})</span>` : "") +
+      `<br>Actual ${h.actual === null ? "&ndash;" : fmt.format(h.actual)}`;
+    tip.style.display = "block";
+    tip.style.left = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8) + "px";
+    tip.style.top = e.clientY + 14 + "px";
+  };
+  svg.querySelector("#hit").onmouseleave = () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); };
+}
+
+function niceTicks(max) {
+  const step = Math.pow(10, Math.floor(Math.log10(max / 4)));
+  const mult = [1, 2, 5, 10].find(s => max / (s * step) <= 5);
+  const ticks = [];
+  for (let v = 0; v <= max; v += mult * step) ticks.push(v);
+  return ticks;
+}
+
+function renderStats(hours) {
+  const forecast = hours.reduce((s, h) => s + h.p50, 0);
+  const known = hours.filter(h => h.actual !== null);
+  const actual = known.reduce((s, h) => s + h.actual, 0);
+  $("s-forecast").textContent = fmt.format(forecast);
+  $("s-actual").textContent = known.length ? fmt.format(actual) : "–";
+  $("s-error").textContent = actual ? pct((forecast - actual) / actual) : "–";
+  const banded = known.filter(h => h.p10 !== null);
+  $("s-coverage").textContent = banded.length
+    ? `${banded.filter(h => h.actual >= h.p10 && h.actual <= h.p90).length} / ${banded.length}` : "–";
+}
+
+function renderZoneTable(data) {
+  const rows = data.zones.map(z => {
+    const f = z.hours.reduce((s, h) => s + h.p50, 0), a = z.hours.reduce((s, h) => s + (h.actual ?? 0), 0);
+    return { id: z.zone_id, name: z.name, borough: z.borough, f, a };
+  }).sort((p, q) => q.a - p.a);
+  $("zones-table").innerHTML = rows.map(r =>
+    `<tr data-zone="${r.id}" class="${String(r.id) === $("zone").value ? "selected" : ""}">` +
+    `<td>${r.name}</td><td>${r.borough}</td><td>${fmt.format(r.f)}</td><td>${fmt.format(r.a)}</td>` +
+    `<td>${r.a ? pct((r.f - r.a) / r.a) : "–"}</td></tr>`).join("");
+  for (const tr of $("zones-table").querySelectorAll("tr")) {
+    tr.onclick = () => { $("zone").value = tr.dataset.zone; render(); };
+  }
+}
+
+async function render() {
+  const day = $("day").value, zone = $("zone").value;
+  $("status").textContent = "Loading…";
+  $("status").classList.remove("error");
+  try {
+    const data = await forecastFor(day);
+    current = data;
+    const hours = seriesFor(data, zone);
+    const name = zone === ALL ? "All 50 zones" : zones.find(z => String(z.id) === zone).name;
+    const date = new Date(day + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+    $("chart-title").textContent = `${name} — ${date}`;
+    drawChart(hours);
+    renderStats(hours);
+    renderZoneTable(data);
+    $("status").textContent = `Model of ${"fold " + data.fold}, fitted on the hours before it.`;
+  } catch (error) {
+    $("status").textContent = error.message;
+    $("status").classList.add("error");
+  }
+}
+
+async function init() {
+  const [health, zoneList, results] = await Promise.all([getJSON("/health"), getJSON("/zones"), getJSON("/results")]);
+  zones = zoneList;
+  $("zone").innerHTML = `<option value="${ALL}">All 50 zones</option>` +
+    zones.map(z => `<option value="${z.id}">${z.name} (${z.borough})</option>`).join("");
+  $("zone").value = String(zones[0].id);
+  Object.assign($("day"), { min: health.first_day, max: health.last_day, value: health.last_day });
+  const order = ["seasonal_naive", "prophet", "tft", "lightgbm_no_weather", "lightgbm"];
+  $("results-table").innerHTML = Object.entries(results)
+    .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
+    .map(([name, r]) => `<tr><td>${MODEL_NAMES[name] || name}</td><td>${name === "lightgbm" ? "served here" : ""}</td>` +
+      `<td>${(r.overall.wape * 100).toFixed(1)} %</td><td>${r.overall.mae.toFixed(1)}</td>` +
+      `<td>${(r.overall.coverage_p10_p90 * 100).toFixed(1)} %</td></tr>`).join("");
+  $("day").onchange = render;
+  $("zone").onchange = render;
+  window.onresize = () => current && drawChart(seriesFor(current, $("zone").value));
+  render();
+}
+init().catch(error => { $("status").textContent = error.message; $("status").classList.add("error"); });
+</script>
+</body>
+</html>
