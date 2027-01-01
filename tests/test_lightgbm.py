@@ -81,3 +81,13 @@ def test_conformal_calibration_widens_too_narrow_intervals(base):
     assert np.allclose(narrow["p50"], wide["p50"])
     widened = calibrated.conformal_ > 0
     assert ((wide["p90"] - wide["p10"]) >= (narrow["p90"] - narrow["p10"]) - 1e-9).all() == widened
+
+
+def test_a_saved_model_gives_the_same_forecasts(model, base, tmp_path):
+    grid = target_grid(pd.DatetimeIndex([ORIGIN]), 24, [1, 2])
+    model.save(tmp_path / "model")
+
+    loaded = LightGBMQuantile.load(tmp_path / "model")
+
+    assert loaded.conformal_ == model.conformal_
+    pd.testing.assert_frame_equal(loaded.predict(base, grid), model.predict(base, grid))

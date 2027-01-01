@@ -19,6 +19,9 @@ widened on both sides by the 80th percentile of the scores times its width, so t
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
@@ -144,6 +147,42 @@ class LightGBMQuantile:
         if self.calibrate and self.validation_months and not self.refit:
             self.conformal_ = self._conformal_widening(valid)
         return self
+
+    def save(self, directory: Path) -> None:
+        """Write the boosters (LightGBM text format) and the settings to ``directory``."""
+        if not self.boosters_:
+            raise RuntimeError("call fit() before save()")
+        directory.mkdir(parents=True, exist_ok=True)
+        for level, booster in self.boosters_.items():
+            booster.save_model(str(directory / f"{quantile_column(level)}.txt"))
+        settings = {
+            "name": self.name,
+            "quantiles": list(self.quantiles),
+            "weather_features": list(self.weather_features),
+            "timezone": self.timezone,
+            "zones": self.zones_,
+            "conformal": self.conformal_,
+            "best_rounds": {quantile_column(q): r for q, r in self.best_rounds_.items()},
+        }
+        (directory / "model.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
+    @classmethod
+    def load(cls, directory: Path) -> LightGBMQuantile:
+        """Read a model written by ``save``; it can forecast but not be refitted."""
+        settings = json.loads((directory / "model.json").read_text(encoding="utf-8"))
+        model = cls(
+            quantiles=tuple(settings["quantiles"]),
+            weather_features=tuple(settings["weather_features"]),
+            timezone=settings["timezone"],
+            name=settings["name"],
+        )
+        model.zones_ = [int(zone) for zone in settings["zones"]]
+        model.conformal_ = float(settings["conformal"])
+        model.boosters_ = {
+            level: lgb.Booster(model_file=str(directory / f"{quantile_column(level)}.txt"))
+            for level in model.quantiles
+        }
+        return model
 
     def _interval(self, rows: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
         """Return the raw lowest and highest quantile forecasts of ``rows``."""
