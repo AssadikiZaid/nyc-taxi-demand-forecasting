@@ -5,9 +5,9 @@ Rolling-origin backtest on the 50 busiest zones: a forecast of the next 24 hours
 | Model | MAE | RMSE | WAPE | WAPE by fold | MASE | Pinball P10 / P50 / P90 | P10-P90 coverage | Interval width |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Seasonal naive (same hour last week) | 21.6 | 39.2 | 22.8% | 22.9% ± 3.6% | 1.09 | 5.70 / 10.82 / 5.62 | 79.8% | 66.0 |
-| Prophet (one model per zone) | 30.5 | 53.6 | 32.1% | 31.9% ± 4.1% | 1.53 | 5.42 / 15.24 / 8.98 | 73.5% | 94.1 |
+| Prophet (one model per zone) | 29.7 | 47.6 | 31.3% | 31.1% ± 3.9% | 1.49 | 5.98 / 14.84 / 8.08 | 73.0% | 73.3 |
 | LightGBM without weather | 14.0 | 25.0 | 14.8% | 14.8% ± 1.2% | 0.71 | 3.08 / 7.02 / 3.64 | 79.8% | 44.5 |
 | LightGBM | 14.2 | 25.3 | 15.0% | 15.0% ± 1.5% | 0.72 | 3.10 / 7.12 / 3.67 | 79.9% | 45.3 |
-| TFT (Darts) | 21.7 | 38.9 | 22.9% | 22.9% ± 3.3% | 1.09 | 4.64 / 10.86 / 6.42 | 67.9% | 49.4 |
+| TFT (Darts) | 20.1 | 34.8 | 21.2% | 21.2% ± 1.8% | 1.01 | 4.75 / 10.05 / 5.68 | 63.3% | 42.9 |
 
 MAE, RMSE and interval width are in pickups per hour. WAPE is the total absolute error divided by the total demand; MASE divides the MAE by the error of the seasonal naive rule on the training data. The P10-P90 interval should contain 80 % of the actual values. See `taxi_forecast.evaluation.metrics` for the definitions.

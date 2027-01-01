@@ -32,15 +32,15 @@ with models refitted every three months. Full table and definitions in
 | --- | ---: | ---: | ---: |
 | Seasonal naive (same hour last week) | 22.8 % | 21.6 | 79.8 % |
 | Prophet (one model per zone) | 31.3 % | 29.7 | 73.0 % |
-| TFT (Darts) | 22.9 % | 21.7 | 67.9 % |
+| TFT (Darts) | 21.2 % | 20.1 | 63.3 % |
 | LightGBM with observed weather | 15.0 % | 14.2 | 79.9 % |
 | **LightGBM without weather (served)** | **14.8 %** | **14.0** | **79.8 %** |
 
 The global LightGBM on lag features cuts the error of the seasonal baseline by a third and,
 after conformal calibration, gives well calibrated intervals. Weather adds nothing at this
 scale, so the served model needs no weather forecast. Prophet, with no lag features, cannot
-follow the level shifts of 2025-2026; the TFT, trained on a CPU budget, does not beat the
-baseline. The analysis behind these choices is in
+follow the level shifts of 2025-2026; the TFT, trained on a CPU budget (20 epochs on GitHub's
+runners), only just beats the baseline and its intervals are too narrow. The analysis behind these choices is in
 [notebooks/01_exploratory_analysis.ipynb](notebooks/01_exploratory_analysis.ipynb) and
 [docs/data_notes.md](docs/data_notes.md).
 
