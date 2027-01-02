@@ -142,9 +142,12 @@ the backtest's quarterly schedule or whenever drift is detected. A retrained cha
 replaces the champion only if it forecasts the new month better (D-026). Reports are on the
 [`monitoring`](../../tree/monitoring) branch.
 
-First run, on September 2026, the first month after the test year: 17 % of the monitored
-columns drifted (no dataset drift); the challenger fitted on all data up to August (WAPE
-15.0 %) did not beat the champion fitted before June (14.95 %), so the champion stayed.
+First runs, on the two months published after the test year:
+
+| Month | Drifted columns | Retraining | WAPE challenger / champion / baseline | Decision |
+| --- | ---: | --- | --- | --- |
+| September 2026 | 17 % | scheduled (new quarter) | 15.0 % / 14.95 % / 22.3 % | champion kept |
+| October 2026 | 67 % (dataset drift) | triggered by drift | 11.75 % / 11.78 % / 15.4 % | challenger promoted |
 
 ## Repository layout
 
