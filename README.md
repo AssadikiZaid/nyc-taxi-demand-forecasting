@@ -3,10 +3,7 @@
 Hourly forecasts of yellow-taxi pickups for each New York City taxi zone, 24 hours ahead,
 with P10 / P50 / P90 quantiles.
 
-> **Status: work in progress.** Data pipeline, exploratory analysis, backtest of the four
-> models and forecasting API are done; deployment, scheduled retraining and drift monitoring
-> come next. Every figure below comes from a run logged to MLflow and reproducible with one
-> command.
+> Every figure below comes from a run logged to MLflow and reproducible with one command.
 
 **Live demo: [nyc-taxi-forecast-494g.onrender.com](https://nyc-taxi-forecast-494g.onrender.com/)**
 (API documentation at [`/docs`](https://nyc-taxi-forecast-494g.onrender.com/docs)). It runs on
@@ -48,6 +45,41 @@ runners), only just beats the baseline and its intervals are too narrow. The ana
 [notebooks/01_exploratory_analysis.ipynb](notebooks/01_exploratory_analysis.ipynb) and
 [docs/data_notes.md](docs/data_notes.md).
 
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph sources[Public data]
+    TLC[NYC TLC monthly<br/>trip files]
+    OM[Open-Meteo<br/>hourly weather]
+  end
+  subgraph pipeline[Data pipeline]
+    SP[PySpark: cleaning rules,<br/>complete zone x hour panel]
+    BASE[Base table: demand,<br/>weather, calendar]
+  end
+  subgraph modelling[Modelling]
+    BT[Rolling-origin backtest:<br/>naive, Prophet, LightGBM, TFT]
+    MLF[(MLflow: runs and<br/>registry, alias champion)]
+  end
+  subgraph ops[GitHub Actions]
+    CI[CI: ruff, pytest]
+    DAG[Monthly Airflow DAG:<br/>ingest, Evidently drift,<br/>champion vs challenger]
+    CD[Deploy: bundle, image,<br/>test, ghcr.io]
+  end
+  API[FastAPI + web page<br/>on Render]
+  TLC --> SP --> BASE --> BT --> MLF
+  OM --> BASE
+  BT -->|best model| CD --> API
+  DAG --> SP
+  DAG -->|promotion| MLF
+```
+
+Every step is one command (`make pipeline`, `make backtest`, `make bundle`, `make serve`)
+and runs the same on a laptop or on GitHub's runners. Design decisions and their reasons
+are logged in [docs/decisions.md](docs/decisions.md) (D-001 to D-026).
+
+![The web interface: 24-hour forecast with its P10-P90 band against the actual pickups, map of the forecast zones, table of zones](docs/figures/app_interface.png)
+
 ## Roadmap
 
 | Phase | Content | Status |
@@ -61,7 +93,7 @@ runners), only just beats the baseline and its intervals are too narrow. The ana
 | 6 | FastAPI service, web interface and Docker image | Done |
 | 7 | CI/CD and deployment (GitHub Actions, GitHub Container Registry, Render) | Done |
 | 8 | Airflow monthly retraining and Evidently drift reports | Done |
-| 9 | Documentation and architecture diagram | Not started |
+| 9 | Documentation, architecture diagram, interview notes | Done |
 
 ## Getting started
 
@@ -132,6 +164,14 @@ The API (`POST /forecast`, `GET /zones`, `GET /results`, docs at `/docs`) replay
 year: TLC data are published about two months late, so it shows, for any day, the forecast
 issued at midnight next to what happened. Its web page draws the zone map, the 24-hour
 forecast with its interval and the model comparison.
+
+Each backtest is a parent run in MLflow with one child run per fold; the served model is
+registered as `nyc-taxi-demand` and the `champion` alias follows each promotion
+(`python -m taxi_forecast.evaluation.registry`).
+
+| Backtest runs compared in MLflow | Model registry |
+| --- | --- |
+| ![MLflow charts of the five backtests](docs/figures/mlflow_runs.png) | ![MLflow registry with the champion alias on version 2](docs/figures/mlflow_registry.png) |
 
 ## Monitoring and retraining
 
