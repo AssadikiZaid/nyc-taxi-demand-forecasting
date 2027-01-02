@@ -60,7 +60,7 @@ runners), only just beats the baseline and its intervals are too narrow. The ana
 | 5 | Prophet and TFT on the same folds | Done |
 | 6 | FastAPI service, web interface and Docker image | Done |
 | 7 | CI/CD and deployment (GitHub Actions, GitHub Container Registry, Render) | Done |
-| 8 | Airflow monthly retraining and Evidently drift reports | Not started |
+| 8 | Airflow monthly retraining and Evidently drift reports | Done |
 | 9 | Documentation and architecture diagram | Not started |
 
 ## Getting started
@@ -132,6 +132,19 @@ The API (`POST /forecast`, `GET /zones`, `GET /results`, docs at `/docs`) replay
 year: TLC data are published about two months late, so it shows, for any day, the forecast
 issued at midnight next to what happened. Its web page draws the zone map, the 24-hour
 forecast with its interval and the model comparison.
+
+## Monitoring and retraining
+
+The Airflow DAG [`dags/monthly_retrain.py`](dags/monthly_retrain.py) runs every month on
+GitHub Actions (**Monthly retraining** workflow): it ingests the month TLC has just
+published, builds its panel with Spark, produces an Evidently drift report, and retrains on
+the backtest's quarterly schedule or whenever drift is detected. A retrained challenger
+replaces the champion only if it forecasts the new month better (D-026). Reports are on the
+[`monitoring`](../../tree/monitoring) branch.
+
+First run, on September 2026, the first month after the test year: 17 % of the monitored
+columns drifted (no dataset drift); the challenger fitted on all data up to August (WAPE
+15.0 %) did not beat the champion fitted before June (14.95 %), so the champion stayed.
 
 ## Repository layout
 

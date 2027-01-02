@@ -1,0 +1,96 @@
+# Run the monthly Airflow DAG (dags/monthly_retrain.py) on GitHub's runners on the 5th of
+# each month, or by hand for a given month. Airflow is installed in its own environment and
+# the DAG runs with `airflow dags test`, which executes every task in order without a
+# scheduler. The run then publishes, each on its own branch:
+#   - monitoring: the Evidently drift report and the retraining decision of the month;
+#   - data: the base table extended with the month;
+#   - models: the new champion, when the challenger won.
+name: Monthly retraining
+
+on:
+  schedule:
+    - cron: "17 6 5 * *"
+  workflow_dispatch:
+    inputs:
+      month:
+        description: Month to process (YYYY-MM); empty for the one ended about 75 days ago
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: monthly-retrain
+  cancel-in-progress: false
+
+env:
+  AIRFLOW_VERSION: "3.3.2"
+  TAXI_FORECAST_DATA_DIR: ${{ github.workspace }}/data
+  AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/dags
+  AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get the base table and the champion
+        run: |
+          git fetch --depth 1 origin data models
+          mkdir -p data/models
+          git show origin/data:base_hourly.tar.gz | tar -xz -C data
+          git archive origin/models champion | tar -x -C data/models
+
+      - name: Use Java 17 for Spark
+        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+
+      - name: Install the project
+        run: uv sync --locked --extra spark --extra models
+
+      - name: Install Airflow in its own environment
+        run: |
+          uv venv "$RUNNER_TEMP/airflow" --python 3.12
+          uv pip install --python "$RUNNER_TEMP/airflow" "apache-airflow==$AIRFLOW_VERSION" \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-$AIRFLOW_VERSION/constraints-3.12.txt"
+          echo "AIRFLOW_HOME=$RUNNER_TEMP/airflow-home" >> "$GITHUB_ENV"
+
+      - name: Run the DAG
+        env:
+          MONTH: ${{ inputs.month }}
+        run: |
+          airflow="$RUNNER_TEMP/airflow/bin/airflow"
+          "$airflow" db migrate > /dev/null
+          "$airflow" dags reserialize > /dev/null
+          conf=$(jq -nc --arg month "$MONTH" '{month: $month}')
+          "$airflow" dags test monthly_retrain "$(date -u +%Y-%m-%dT%H:%M:%S)" -c "$conf" 2>&1 \
+            | tee "$RUNNER_TEMP/dag.log" | grep -E "Month:|INFO 20|DagRun Finished|ERROR" || true
+          grep -q "DagRun Finished.*state=success" "$RUNNER_TEMP/dag.log"
+
+      - name: Publish the reports, the data and the champion
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          month=$(ls data/monitoring/drift_*.json | sort | tail -1 | sed -E 's/.*drift_(.*)\.json/\1/')
+          mkdir -p "$RUNNER_TEMP/report"
+          cp data/monitoring/*"$month"* "$RUNNER_TEMP/report/"
+          scripts/publish_to_branch.sh monitoring "$RUNNER_TEMP/report" "reports/$month" \
+            "Monitoring report of $month (run ${{ github.run_id }})"
+          tar -czf "$RUNNER_TEMP/base_hourly.tar.gz" -C data processed/base_hourly processed/calendar_hourly.parquet
+          scripts/publish_to_branch.sh data "$RUNNER_TEMP/base_hourly.tar.gz" base_hourly.tar.gz \
+            "Add $month to the base table (run ${{ github.run_id }})"
+          if [ -f "data/monitoring/retrain_$month.json" ] && jq -e '.promoted' "data/monitoring/retrain_$month.json" > /dev/null; then
+            scripts/publish_to_branch.sh models data/monitoring/champion champion \
+              "Promote the challenger trained before $month (run ${{ github.run_id }})"
+          fi
+          {
+            echo "### Monthly retraining: $month"
+            jq -r '"Drifted columns: \(.drifted_share * 100 | round) %, dataset drift: \(.dataset_drift)"' "data/monitoring/drift_$month.json"
+            [ -f "data/monitoring/retrain_$month.json" ] && jq -r '"WAPE: " + (.metrics | to_entries | map("\(.key) \(.value.wape * 1000 | round / 10) %") | join(", ")) + ". Promoted: \(.promoted)"' "data/monitoring/retrain_$month.json" || echo "No retraining this month."
+          } >> "$GITHUB_STEP_SUMMARY"

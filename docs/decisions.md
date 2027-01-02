@@ -323,3 +323,26 @@ container image built in CI, tested, published and rolled out automatically. The
 instance sleeps after 15 minutes idle and has 512 MB of memory, so the API was slimmed to
 fit (features precomputed in the bundle, lean history, row filtering per request). The
 image does not depend on Render and would run on Cloud Run unchanged.
+
+## D-026 · Monthly DAG: drift report, scheduled or triggered retraining, champion and challenger
+
+**Decision.** An Airflow DAG runs on the 5th of each month on the month TLC has just
+published (about 75 days earlier): it ingests the trips and the weather, builds the panel
+with Spark, extends the base table, runs an Evidently drift report of the served model's
+inputs and target against the twelve months before, and then decides. It retrains on the
+quarterly schedule of the backtest (new folds start in March, June, September and
+December), or out of schedule when at least half of the monitored columns drift. A
+retraining fits a challenger on every hour before the month and scores it against the
+champion on every day of the month, with the seasonal naive baseline for reference; the
+challenger is promoted only if its WAPE is lower or equal.
+
+**Why.** Scoring both models on a month neither has seen is the same protocol as the
+backtest, so a promotion is always justified by data. Retraining on the backtest's schedule
+keeps production consistent with the reported results, and the drift gate catches a sudden
+change (like the June 2026 shift outside Manhattan) without waiting for the next quarter.
+
+**Where it runs.** GitHub Actions runs the DAG each month with `airflow dags test`, which
+executes every task in order without a scheduler or a server to host. Airflow lives in its
+own environment because its pinned dependencies (pandas 3) conflict with the project's
+(D-008); each task calls a project module through `uv run`. Reports go to the `monitoring`
+branch, the extended base table to `data` and a promoted champion to `models`.
