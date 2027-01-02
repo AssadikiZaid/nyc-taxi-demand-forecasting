@@ -1,5 +1,5 @@
 {
-  "name": "lightgbm",
+  "name": "lightgbm_no_weather",
   "quantiles": [
     0.1,
     0.5,
@@ -59,10 +59,10 @@
     262,
     263
   ],
-  "conformal": 0.007700887921721913,
+  "conformal": 0.03513076009084441,
   "best_rounds": {
     "p10": 1000,
-    "p50": 1000,
-    "p90": 999
+    "p50": 999,
+    "p90": 998
   }
 }
