@@ -1,0 +1,45 @@
+{
+  "month": "2026-09",
+  "reference_rows": 100000,
+  "current_rows": 36000,
+  "drifted_share": 0.16666666666666666,
+  "dataset_drift": false,
+  "columns": {
+    "pickups": {
+      "method": "Wasserstein distance (normed)",
+      "threshold": 0.1,
+      "score": 0.033777037011686446,
+      "drifted": false
+    },
+    "lag_24": {
+      "method": "Wasserstein distance (normed)",
+      "threshold": 0.1,
+      "score": 0.031859330174601554,
+      "drifted": false
+    },
+    "lag_168": {
+      "method": "Wasserstein distance (normed)",
+      "threshold": 0.1,
+      "score": 0.05134793708724584,
+      "drifted": false
+    },
+    "mean_24_before_lag_24": {
+      "method": "Wasserstein distance (normed)",
+      "threshold": 0.1,
+      "score": 0.03698694695115011,
+      "drifted": false
+    },
+    "mean_168_before_lag_24": {
+      "method": "Wasserstein distance (normed)",
+      "threshold": 0.1,
+      "score": 0.05395875026693683,
+      "drifted": false
+    },
+    "same_hour_mean_4_weeks": {
+      "method": "Wasserstein distance (normed)",
+      "threshold": 0.1,
+      "score": 0.11821397599052869,
+      "drifted": true
+    }
+  }
+}
