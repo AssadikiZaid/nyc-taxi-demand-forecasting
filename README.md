@@ -8,6 +8,10 @@ with P10 / P50 / P90 quantiles.
 > come next. Every figure below comes from a run logged to MLflow and reproducible with one
 > command.
 
+**Live demo: [nyc-taxi-forecast-494g.onrender.com](https://nyc-taxi-forecast-494g.onrender.com/)**
+(API documentation at [`/docs`](https://nyc-taxi-forecast-494g.onrender.com/docs)). It runs on
+a free instance that sleeps when idle: the first visit takes about a minute to load.
+
 ## What the project does
 
 Every day at midnight (New York time), the system forecasts the number of taxi pickups in
@@ -55,7 +59,7 @@ runners), only just beats the baseline and its intervals are too narrow. The ana
 | 4 | Global LightGBM with lag features and quantile objectives | Done |
 | 5 | Prophet and TFT on the same folds | Done |
 | 6 | FastAPI service, web interface and Docker image | Done |
-| 7 | CI/CD and deployment (GitHub Actions, GitHub Container Registry, Render) | In progress |
+| 7 | CI/CD and deployment (GitHub Actions, GitHub Container Registry, Render) | Done |
 | 8 | Airflow monthly retraining and Evidently drift reports | Not started |
 | 9 | Documentation and architecture diagram | Not started |
 

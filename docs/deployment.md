@@ -1,5 +1,8 @@
 # Deployment
 
+Live service: <https://nyc-taxi-forecast-494g.onrender.com/> (interface at `/`, API
+documentation at `/docs`).
+
 The API runs on **Render**, which hosts Docker containers on a free instance type with no
 payment method: 512 MB of memory, 0.1 CPU, an `onrender.com` address with HTTPS. A free
 service goes to sleep after 15 minutes without traffic and takes about a minute to wake up
